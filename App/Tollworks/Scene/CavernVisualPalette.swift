@@ -2,6 +2,12 @@ import Content
 import SpriteKit
 import UIKit
 
+struct RGBBytes {
+    let red: UInt8
+    let green: UInt8
+    let blue: UInt8
+}
+
 /// Visual constants and pitch-coded vector shapes (Spec Section 8).
 enum CavernVisualPalette {
     static let backgroundBottom = UIColor(red: 14.0 / 255.0, green: 17.0 / 255.0, blue: 22.0 / 255.0, alpha: 1.0)
@@ -13,22 +19,22 @@ enum CavernVisualPalette {
     static let bellStroke = UIColor(red: 242.0 / 255.0, green: 218.0 / 255.0, blue: 168.0 / 255.0, alpha: 1.0)
     static let miteBody = UIColor(red: 186.0 / 255.0, green: 196.0 / 255.0, blue: 214.0 / 255.0, alpha: 1.0)
 
-    static func rgbBytes(for pitch: Pitch) -> (UInt8, UInt8, UInt8) {
+    static func rgbBytes(for pitch: Pitch) -> RGBBytes {
         switch pitch {
-        case .quartz: return (0xED, 0xEF, 0xF5)
-        case .amber: return (0xF2, 0xA9, 0x3B)
-        case .cobalt: return (0x3E, 0x6B, 0xF2)
-        case .verdigris: return (0x3F, 0xBF, 0x9A)
-        case .violet: return (0xA4, 0x6B, 0xF2)
+        case .quartz: return RGBBytes(red: 0xED, green: 0xEF, blue: 0xF5)
+        case .amber: return RGBBytes(red: 0xF2, green: 0xA9, blue: 0x3B)
+        case .cobalt: return RGBBytes(red: 0x3E, green: 0x6B, blue: 0xF2)
+        case .verdigris: return RGBBytes(red: 0x3F, green: 0xBF, blue: 0x9A)
+        case .violet: return RGBBytes(red: 0xA4, green: 0x6B, blue: 0xF2)
         }
     }
 
     static func uiColor(for pitch: Pitch, alpha: CGFloat = 1.0) -> UIColor {
-        let (r, g, b) = rgbBytes(for: pitch)
+        let rgb = rgbBytes(for: pitch)
         return UIColor(
-            red: CGFloat(r) / 255.0,
-            green: CGFloat(g) / 255.0,
-            blue: CGFloat(b) / 255.0,
+            red: CGFloat(rgb.red) / 255.0,
+            green: CGFloat(rgb.green) / 255.0,
+            blue: CGFloat(rgb.blue) / 255.0,
             alpha: alpha
         )
     }

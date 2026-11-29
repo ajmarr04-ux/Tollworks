@@ -73,7 +73,7 @@ final class WaveRingRenderer {
             let widthNorm = clamp01((widthPx - 1.5) / 3.5)
             let alphaRatio = wave.a0 > 0.0 ? clamp01((amplitude / wave.a0) * 0.8) : 0.0
 
-            let (colorR, colorG, colorB) = CavernVisualPalette.rgbBytes(for: wave.pitch)
+            let rgb = CavernVisualPalette.rgbBytes(for: wave.pitch)
 
             let colOffset = index * 4
             // Row 0: originX (16-bit), originY (16-bit)
@@ -91,9 +91,9 @@ final class WaveRingRenderer {
 
             // Row 2: pitch RGB
             let row2 = rowStride * 2 + colOffset
-            pixelBuffer[row2] = colorR
-            pixelBuffer[row2 + 1] = colorG
-            pixelBuffer[row2 + 2] = colorB
+            pixelBuffer[row2] = rgb.red
+            pixelBuffer[row2 + 1] = rgb.green
+            pixelBuffer[row2 + 2] = rgb.blue
             pixelBuffer[row2 + 3] = 255
         }
 

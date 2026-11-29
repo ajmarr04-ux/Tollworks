@@ -196,64 +196,89 @@ public enum ContentValidator {
         discoveries: [DiscoveryDef],
         into issues: inout [ValidationIssue]
     ) {
-        let file = "upgrades.json"
         let discoveryIDs = Set(discoveries.map(\.id))
         var seenIDs = Set<String>()
 
         for (idx, upgrade) in upgrades.enumerated() {
-            let prefix = "upgrades[\(idx)]"
-            if !seenIDs.insert(upgrade.id).inserted {
+            validateUpgrade(
+                upgrade,
+                prefix: "upgrades[\(idx)]",
+                discoveryIDs: discoveryIDs,
+                seenIDs: &seenIDs,
+                into: &issues
+            )
+        }
+    }
+
+    private static func validateUpgrade(
+        _ upgrade: UpgradeDef,
+        prefix: String,
+        discoveryIDs: Set<String>,
+        seenIDs: inout Set<String>,
+        into issues: inout [ValidationIssue]
+    ) {
+        let file = "upgrades.json"
+        if !seenIDs.insert(upgrade.id).inserted {
+            issues.append(ValidationIssue(
+                file: file,
+                path: "\(prefix).id",
+                message: "duplicate upgrade id '\(upgrade.id)'"
+            ))
+        }
+        if upgrade.max < 1 {
+            issues.append(ValidationIssue(file: file, path: "\(prefix).max", message: "must be >= 1"))
+        }
+        if upgrade.cost.base <= 0 || !upgrade.cost.base.isFinite {
+            issues.append(ValidationIssue(file: file, path: "\(prefix).cost.base", message: "must be > 0"))
+        }
+        if upgrade.cost.growth < 1.0 || !upgrade.cost.growth.isFinite {
+            issues.append(ValidationIssue(file: file, path: "\(prefix).cost.growth", message: "must be >= 1.0"))
+        }
+        if upgrade.touches.isEmpty {
+            issues.append(ValidationIssue(
+                file: file,
+                path: "\(prefix).touches",
+                message: "must specify at least 1 touched system"
+            ))
+        }
+        if !discoveryIDs.contains(upgrade.unlock) {
+            issues.append(ValidationIssue(
+                file: file,
+                path: "\(prefix).unlock",
+                message: "unknown discovery id '\(upgrade.unlock)'"
+            ))
+        }
+        validateUpgradeEffects(upgrade.effects, prefix: prefix, into: &issues)
+    }
+
+    private static func validateUpgradeEffects(
+        _ effects: [StatEffectDef],
+        prefix: String,
+        into issues: inout [ValidationIssue]
+    ) {
+        let file = "upgrades.json"
+        if effects.isEmpty {
+            issues.append(ValidationIssue(
+                file: file,
+                path: "\(prefix).effects",
+                message: "must have at least 1 effect"
+            ))
+            return
+        }
+        for (eIdx, effect) in effects.enumerated() {
+            if StatKey(rawValue: effect.stat) == nil {
                 issues.append(ValidationIssue(
                     file: file,
-                    path: "\(prefix).id",
-                    message: "duplicate upgrade id '\(upgrade.id)'"
+                    path: "\(prefix).effects[\(eIdx)].stat",
+                    message: "unknown stat key '\(effect.stat)'"
                 ))
             }
-            if upgrade.max < 1 {
-                issues.append(ValidationIssue(file: file, path: "\(prefix).max", message: "must be >= 1"))
-            }
-            if upgrade.cost.base <= 0 || !upgrade.cost.base.isFinite {
-                issues.append(ValidationIssue(file: file, path: "\(prefix).cost.base", message: "must be > 0"))
-            }
-            if upgrade.cost.growth < 1.0 || !upgrade.cost.growth.isFinite {
-                issues.append(ValidationIssue(file: file, path: "\(prefix).cost.growth", message: "must be >= 1.0"))
-            }
-            if upgrade.effects.isEmpty {
+            if !effect.value.isFinite {
                 issues.append(ValidationIssue(
                     file: file,
-                    path: "\(prefix).effects",
-                    message: "must have at least 1 effect"
+                    path: "\(prefix).effects[\(eIdx)].value",
+                    message: "must be finite"
                 ))
-            }
-            if upgrade.touches.isEmpty {
-                issues.append(ValidationIssue(
-                    file: file,
-                    path: "\(prefix).touches",
-                    message: "must specify at least 1 touched system"
-                ))
-            }
-            if !discoveryIDs.contains(upgrade.unlock) {
-                issues.append(ValidationIssue(
-                    file: file,
-                    path: "\(prefix).unlock",
-                    message: "unknown discovery id '\(upgrade.unlock)'"
-                ))
-            }
-            for (eIdx, effect) in upgrade.effects.enumerated() {
-                if StatKey(rawValue: effect.stat) == nil {
-                    issues.append(ValidationIssue(
-                        file: file,
-                        path: "\(prefix).effects[\(eIdx)].stat",
-                        message: "unknown stat key '\(effect.stat)'"
-                    ))
-                }
-                if !effect.value.isFinite {
-                    issues.append(ValidationIssue(
-                        file: file,
-                        path: "\(prefix).effects[\(eIdx)].value",
-                        message: "must be finite"
-                    ))
-                }
             }
         }
     }
