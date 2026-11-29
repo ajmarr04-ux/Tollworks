@@ -58,10 +58,12 @@ export interface ConstantsDef {
     interferenceWindow: number;
     interferenceExponent: number;
     sympathyBaseRatio: number;
+    sympathyUnlockRatio: number;
     maxGeneration: number;
     maxPylonHops: number;
     pylonRefractoryPeriod: number;
     wallReflectivity: number;
+    echoBaseReflectivity: number;
   };
   shards: {
     gravity: number;
@@ -76,6 +78,7 @@ export interface ConstantsDef {
     pileDampeningRadius: number;
     pileDampeningConstant: number;
     baseTremorKappa: number;
+    floorTremorUnlockKappa: number;
   };
   mites: {
     baseSpeed: number;
@@ -93,6 +96,8 @@ export interface ConstantsDef {
     trueStrikeWindow: number;
     trueStrikeHumBonus: number;
     baseTrueStrikeMultiplier: number;
+    tirelessIdleSeconds: number;
+    tirelessTempoMultiplier: number;
   };
   hum: {
     thresholdBellMultiplier: number;
@@ -141,6 +146,8 @@ export interface CrystalArchetypeDef {
   minRequiredK: number;
   strainMultiplier: number;
   emitsSympathy: boolean;
+  sealStages?: number;
+  sealStageDropRatio?: number;
 }
 
 export interface CrystalCatalog {
@@ -260,6 +267,8 @@ export interface StrikerState {
   timeSinceLastTouch: number;
 }
 
+export const CURRENT_SCHEMA_VERSION = 2;
+
 export interface GameState {
   schemaVersion: number;
   tick: number;
@@ -272,6 +281,7 @@ export interface GameState {
   humLevel: number;
   nextWaveID: number;
   unlockedChambers: number;
+  sealStages: Record<number, number>;
   crystals: CrystalState[];
   floorHeightmap: FloorHeightmap;
   mites: MiteState[];
@@ -287,6 +297,8 @@ export type GameEvent =
   | { type: 'waveSpawned'; wave: Wave }
   | { type: 'crystalHit'; crystalID: number; k: number; strain: number }
   | { type: 'crystalFractured'; crystalID: number; pitch: Pitch; yieldAmount: number; k: number }
+  | { type: 'sealStage'; chamber: number; stage: number }
+  | { type: 'sealBlocked'; chamber: number; requiredK: number }
   | { type: 'trueStrike' }
   | { type: 'beat' }
   | { type: 'shardsBanked'; pitch: Pitch; amount: number }

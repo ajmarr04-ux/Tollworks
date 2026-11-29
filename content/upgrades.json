@@ -38,7 +38,7 @@
       "cost": { "currency": "quartz", "base": 200.0, "growth": 1.8 },
       "effects": [
         { "stat": "feature.floor_tremor", "op": "unlock", "value": 1.0 },
-        { "stat": "shard.tremor_kappa", "op": "add", "value": 1.0 }
+        { "stat": "shard.tremor_kappa", "op": "mul", "value": 1.25 }
       ],
       "touches": ["shards", "chutes"],
       "unlock": "discovery.mite_burrow"
@@ -114,6 +114,26 @@
       "cost": { "currency": "quartz", "base": 50.0, "growth": 1.8 },
       "effects": [{ "stat": "striker.interval", "op": "mul", "value": 0.9 }],
       "touches": ["hum", "mite_stun"],
+      "unlock": "discovery.striker_arm"
+    },
+    {
+      "id": "striker.steady_hand",
+      "structure": "striker_arm",
+      "nameKey": "upgrade.striker.steady_hand.name",
+      "max": 4,
+      "cost": { "currency": "quartz", "base": 300.0, "growth": 3.0 },
+      "effects": [{ "stat": "striker.true_strike_window", "op": "add", "value": 0.015 }],
+      "touches": ["active_play"],
+      "unlock": "discovery.striker_arm"
+    },
+    {
+      "id": "striker.tireless",
+      "structure": "striker_arm",
+      "nameKey": "upgrade.striker.tireless.name",
+      "max": 1,
+      "cost": { "currency": "quartz", "base": 1000.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.striker_tireless", "op": "unlock", "value": 1.0 }],
+      "touches": ["idle"],
       "unlock": "discovery.striker_arm"
     },
     {

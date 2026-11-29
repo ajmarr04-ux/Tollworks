@@ -1,6 +1,7 @@
 import { Simulation } from '../core/simulation';
 import type { Pitch, Wave } from '../core/types';
 import { waveAmplitude, waveRadius } from '../core/types';
+import { expandWaveImages } from '../core/waveSystem';
 
 export const MAX_RENDERED_WAVES = 64;
 
@@ -120,36 +121,76 @@ export class WaveWebGLRenderer {
     this.gl.viewport(0, 0, pixelWidth, pixelHeight);
   }
 
-  render(waves: readonly Wave[], currentTick: number, interpFraction: number): void {
+  render(
+    waves: readonly Wave[],
+    reflectivity: number,
+    currentTick: number,
+    interpFraction: number
+  ): void {
     const gl = this.gl;
     if (!gl || !this.program) return;
 
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    const count = Math.min(waves.length, MAX_RENDERED_WAVES);
-    if (count === 0) return;
+    if (waves.length === 0) return;
 
     const effTick = currentTick + interpFraction;
-    for (let i = 0; i < count; i++) {
-      const w = waves[i];
+    const rings: Array<{
+      x: number;
+      y: number;
+      radius: number;
+      widthPx: number;
+      rgb: [number, number, number];
+      alpha: number;
+      effAmp: number;
+    }> = [];
+
+    for (const w of waves) {
       const age = Math.max(0, (effTick - w.birthTick) * Simulation.fixedDeltaTime);
       const radius = waveRadius(w, age);
-      const amp = waveAmplitude(w, age);
-      const widthPx = Math.min(Math.max(1.5 + 1.2 * Math.log10(Math.max(amp, 1)), 1.5), 5.0);
-      const alpha = w.a0 > 0 ? Math.min(Math.max((amp / w.a0) * 0.8, 0), 0.85) : 0;
+      const baseAmp = waveAmplitude(w, age);
       const rgb = PITCH_RGB[w.pitch];
+      const images = expandWaveImages(w, this.worldWidth, reflectivity);
 
+      for (const img of images) {
+        const effAmp = baseAmp * img.ampMultiplier;
+        if (effAmp < 0.25) continue;
+        const widthPx = Math.min(Math.max(1.5 + 1.2 * Math.log10(Math.max(effAmp, 1)), 1.5), 5.0);
+        const baseAlpha = w.a0 > 0 ? Math.min(Math.max((effAmp / w.a0) * 0.8, 0), 0.85) : 0;
+        const alpha = img.imageIndex === 0 ? baseAlpha : baseAlpha * 0.6;
+        if (alpha <= 0.01) continue;
+
+        rings.push({
+          x: img.origin.x,
+          y: img.origin.y,
+          radius,
+          widthPx,
+          rgb,
+          alpha,
+          effAmp
+        });
+      }
+    }
+
+    if (rings.length === 0) return;
+    if (rings.length > MAX_RENDERED_WAVES) {
+      rings.sort((a, b) => b.effAmp - a.effAmp);
+    }
+    const count = Math.min(rings.length, MAX_RENDERED_WAVES);
+
+    for (let i = 0; i < count; i++) {
+      const r = rings[i];
       const off = i * 4;
-      this.posRadData[off] = w.origin.x;
-      this.posRadData[off + 1] = w.origin.y;
-      this.posRadData[off + 2] = radius;
-      this.posRadData[off + 3] = widthPx;
+      this.posRadData[off] = r.x;
+      this.posRadData[off + 1] = r.y;
+      this.posRadData[off + 2] = r.radius;
+      this.posRadData[off + 3] = r.widthPx;
 
-      this.colorAlphaData[off] = rgb[0];
-      this.colorAlphaData[off + 1] = rgb[1];
-      this.colorAlphaData[off + 2] = rgb[2];
-      this.colorAlphaData[off + 3] = alpha;
+      this.colorAlphaData[off] = r.rgb[0];
+      this.colorAlphaData[off + 1] = r.rgb[1];
+      this.colorAlphaData[off + 2] = r.rgb[2];
+      this.colorAlphaData[off + 3] = r.alpha;
     }
 
     gl.useProgram(this.program);

@@ -8,9 +8,10 @@ import type {
   GameState,
   Pitch,
   ShardParticle,
-  Vec2
+  Vec2,
+  Wave
 } from './types';
-import { PITCH_ORDER } from './types';
+import { PITCH_ORDER, waveAmplitude, waveRadius } from './types';
 
 export function createEmptyHeightmap(worldWidth: number, binWidth: number): FloorHeightmap {
   const count = Math.ceil(worldWidth / binWidth);
@@ -73,13 +74,14 @@ export class ShardSystem {
   ): void {
     if (!Number.isFinite(yieldAmount) || yieldAmount <= 0) return;
 
-    const wholeCount = Math.max(1, Math.floor(yieldAmount));
+    // Bundle large Seal bursts into at most 28 crisp airborne particles per burst
+    const wholeCount = Math.min(28, Math.max(1, Math.floor(yieldAmount)));
     const perShardValue = yieldAmount / wholeCount;
     const cap = constants.shards.maxAirborneParticles;
+    const isCentered = Math.abs(origin.x - constants.world.width * 0.5) < 40;
 
     for (let i = 0; i < wholeCount; i++) {
       if (this.shards.length >= cap) {
-        // Bundle into existing airborne shard of same pitch if possible, else last shard
         const target =
           this.shards.find((s) => s.pitch === pitch) ?? this.shards[this.shards.length - 1];
         if (target) {
@@ -88,14 +90,21 @@ export class ShardSystem {
         }
       }
 
-      // First shard drops gently down the wall toward the chute below so early strikes bank Quartz
-      // and unlock Mites; remaining shards arc inward to form visible floor piles for Mites to haul.
-      const inwardDir = origin.x < constants.world.width * 0.5 ? 1 : -1;
-      const vx =
-        i === 0
-          ? inwardDir * rng.nextRange(-8, 10)
-          : inwardDir * rng.nextRange(25, 115);
-      const vy = i === 0 ? rng.nextRange(10, 45) : rng.nextRange(35, 120);
+      let vx: number;
+      let vy: number;
+      if (isCentered) {
+        vx = rng.nextRange(-155, 155);
+        vy = rng.nextRange(-40, 90);
+      } else {
+        // First shard drops gently down the wall toward the chute below so early strikes bank Quartz
+        // and unlock Mites; remaining shards arc inward to form visible floor piles for Mites to haul.
+        const inwardDir = origin.x < constants.world.width * 0.5 ? 1 : -1;
+        vx =
+          i === 0
+            ? inwardDir * rng.nextRange(-8, 10)
+            : inwardDir * rng.nextRange(25, 115);
+        vy = i === 0 ? rng.nextRange(10, 45) : rng.nextRange(35, 120);
+      }
 
       this.shards.push({
         id: this.nextShardID++,
@@ -107,7 +116,16 @@ export class ShardSystem {
     }
   }
 
-  step(state: GameState, constants: ConstantsDef, dt: number, events: GameEvent[]): void {
+  step(
+    state: GameState,
+    stats: StatSheet,
+    constants: ConstantsDef,
+    activeWaves: readonly Wave[],
+    dt: number,
+    events: GameEvent[]
+  ): void {
+    this.applyWaveTremor(state, stats, constants, activeWaves, dt);
+
     const gravity = constants.shards.gravity;
     const drag = constants.shards.linearDrag;
     const restitution = constants.shards.restitution;
@@ -155,6 +173,87 @@ export class ShardSystem {
 
     this.applySpillAndRepose(state.floorHeightmap, constants);
     this.bankChutes(state, constants, events);
+  }
+
+  /**
+   * Floor Tremor (Spec Section 3): wave fronts push airborne shards radially away from wave origin
+   * and sweep settled floor heightmap piles horizontally outward toward the chutes.
+   */
+  private applyWaveTremor(
+    state: GameState,
+    stats: StatSheet,
+    constants: ConstantsDef,
+    activeWaves: readonly Wave[],
+    dt: number
+  ): void {
+    if (!stats.isUnlocked('feature.floor_tremor')) return;
+    const kappa = stats.value('shard.tremor_kappa');
+    if (kappa <= 1e-6 || activeWaves.length === 0) return;
+
+    const bins = state.floorHeightmap.bins;
+    const binW = state.floorHeightmap.binWidth;
+    const transfers: Array<{ from: number; to: number; amount: number }> = [];
+
+    for (const wave of activeWaves) {
+      const prevAge = Math.max(0, (state.tick - wave.birthTick) * dt);
+      const nextAge = Math.max(0, (state.tick + 1 - wave.birthTick) * dt);
+      const rPrev = waveRadius(wave, prevAge);
+      const rNow = waveRadius(wave, nextAge);
+      const ampNow = waveAmplitude(wave, nextAge);
+      if (ampNow <= 1e-6) continue;
+
+      const impulse = Math.min(kappa * ampNow, 450);
+
+      // Push airborne shards radially away from wave origin
+      for (const s of this.shards) {
+        const dx = s.position.x - wave.origin.x;
+        const dy = s.position.y - wave.origin.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1e-4 && rPrev < dist && dist <= rNow) {
+          s.velocity.x += (dx / dist) * impulse;
+          s.velocity.y += (dy / dist) * impulse;
+        }
+      }
+
+      // Sweep settled floor bins horizontally away from wave origin
+      const sweepFrac = Math.min(0.65, (kappa * ampNow) / 140);
+      if (sweepFrac <= 1e-6) continue;
+
+      // Skip floor scan once wave front has passed the farthest possible floor bin
+      const maxFloorDist = Math.hypot(
+        Math.max(wave.origin.x, constants.world.width - wave.origin.x),
+        wave.origin.y
+      );
+      if (rPrev > maxFloorDist) continue;
+
+      for (let i = 0; i < bins.length; i++) {
+        const cx = (i + 0.5) * binW;
+        if (cx < constants.world.leftChuteX || cx > constants.world.rightChuteX) continue;
+        const total = binTotalValue(bins[i]);
+        if (total <= 1e-6) continue;
+
+        const dx = cx - wave.origin.x;
+        const dy = -wave.origin.y;
+        const dist = Math.hypot(dx, dy);
+        if (!(rPrev < dist && dist <= rNow)) continue;
+
+        if (Math.abs(dx) < 1e-3) {
+          if (i > 0) transfers.push({ from: i, to: i - 1, amount: total * sweepFrac * 0.5 });
+          if (i + 1 < bins.length) {
+            transfers.push({ from: i, to: i + 1, amount: total * sweepFrac * 0.5 });
+          }
+        } else {
+          const targetIdx = dx > 0 ? i + 1 : i - 1;
+          if (targetIdx >= 0 && targetIdx < bins.length) {
+            transfers.push({ from: i, to: targetIdx, amount: total * sweepFrac });
+          }
+        }
+      }
+    }
+
+    for (const tr of transfers) {
+      this.transferProportional(bins[tr.from], bins[tr.to], tr.amount);
+    }
   }
 
   private binIndexForX(x: number, heightmap: FloorHeightmap): number {

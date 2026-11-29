@@ -55,8 +55,8 @@
               id="btn-save"
               class="icon-btn"
               type="button"
-              aria-label="Save &amp; Backup"
-              title="Save &amp; Backup"
+              aria-label="Settings &amp; Save"
+              title="Settings &amp; Save"
             >
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
@@ -67,22 +67,52 @@
           </div>
         </header>
 
-        <p id="caption-banner" class="caption-banner">Best with sound &middot; Tap the bell</p>
+        <div class="caption-stack">
+          <p id="caption-banner" class="caption-banner">Best with sound &middot; Tap the bell</p>
+          <p id="slice-complete-badge" class="slice-complete-badge hidden">
+            Seal 1 broken &middot; Chamber 2 arrives in M3
+          </p>
+        </div>
+
+        <section id="structure-sheet" class="structure-sheet hidden" aria-label="Structure upgrades">
+          <div class="sheet-header">
+            <h2 id="sheet-title" class="sheet-title">Great Bell</h2>
+            <div class="buy-mode-group" role="group" aria-label="Buy quantity">
+              <button class="buy-mode-btn active" type="button" data-buy-count="one">&times;1</button>
+              <button class="buy-mode-btn" type="button" data-buy-count="ten">&times;10</button>
+              <button class="buy-mode-btn" type="button" data-buy-count="max">Max</button>
+            </div>
+            <button id="btn-close-sheet" class="icon-btn small" type="button" aria-label="Close panel">&times;</button>
+          </div>
+          <div id="sheet-cards" class="sheet-cards"></div>
+        </section>
       </section>
 
-      <nav id="upgrade-dock" class="upgrade-dock hidden" aria-label="Upgrades">
-        <div id="upgrade-strip" class="upgrade-strip"></div>
+      <nav id="structure-dock" class="structure-dock hidden" aria-label="Structures">
+        <div id="dock-strip" class="dock-strip"></div>
       </nav>
     </main>
 
     <div id="save-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="save-modal-title">
       <div class="modal-sheet">
         <div class="modal-header">
-          <h1 id="save-modal-title" class="modal-title">Save &amp; Backup</h1>
+          <h1 id="save-modal-title" class="modal-title">Settings &amp; Save</h1>
           <button id="btn-close-modal" class="icon-btn" type="button" aria-label="Close">&times;</button>
         </div>
+
+        <div class="settings-list">
+          <label class="setting-row">
+            <span>Scientific notation</span>
+            <input id="toggle-scientific" type="checkbox" />
+          </label>
+          <label class="setting-row">
+            <span>Reduce motion</span>
+            <input id="toggle-reduce-motion" type="checkbox" />
+          </label>
+        </div>
+
         <p class="modal-hint">
-          Progress auto-saves locally on your device. Add to Home Screen on iPhone for permanent storage, or copy a backup code below.
+          Progress auto-saves locally on your device with 3 rotating backups. Copy or paste a backup code below.
         </p>
         <div class="modal-row">
           <button id="btn-export-save" class="action-btn" type="button">Copy Save Code</button>

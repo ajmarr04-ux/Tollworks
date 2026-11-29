@@ -138,6 +138,29 @@ export class WebAudioEngine {
         const comboBoost = 0.12 * Math.max(event.k - 1, 0);
         const gain = Math.min(0.45 + comboBoost, 0.95);
         this.playSample(`ping_${PITCH_SUFFIX[event.pitch]}`, gain);
+        if (event.k >= 2) {
+          // Consonant harmonic overtone accent so ×k interference is audibly unmistakable
+          this.playSample('ping_g', Math.min(0.24 + 0.08 * (event.k - 2), 0.5), 1.0);
+        }
+        break;
+      }
+      case 'sealStage': {
+        // Low gong + consonant C-major pentatonic chord cluster (Spec Section 8)
+        this.playSample('bell_great_c', 0.85, 0.55);
+        this.playSample('bell_secondary_c', 0.42);
+        this.playSample('bell_secondary_e', 0.36);
+        this.playSample('bell_secondary_g', 0.34);
+        if (event.stage >= 5) {
+          this.playSample('bell_secondary_d', 0.38);
+          this.playSample('bell_secondary_a', 0.34);
+        }
+        break;
+      }
+      case 'discovery': {
+        if (event.id !== 'discovery.first_strike') {
+          this.playSample('bell_secondary_g', 0.32);
+          this.playSample('ping_c', 0.28);
+        }
         break;
       }
       case 'beat':
@@ -166,7 +189,7 @@ export class WebAudioEngine {
     return Number.isFinite(raw) ? Math.min(Math.max(raw, 0.1), 1.0) : 0.1;
   }
 
-  private playSample(key: SampleKey, gain: number): void {
+  private playSample(key: SampleKey, gain: number, playbackRate = 1.0): void {
     if (!this.ctx || !this.dryGain || !this.enabled) return;
     const buffer = this.buffers.get(key);
     if (!buffer) return;
@@ -190,6 +213,7 @@ export class WebAudioEngine {
 
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = playbackRate;
 
     const gainNode = this.ctx.createGain();
     const safeGain = Math.min(Math.max(gain, 0), 1);

@@ -2,7 +2,7 @@ import type { ContentDB, UpgradeDef } from './types';
 
 /**
  * Recomputes derived stats from ContentDB + upgrade levels in strict spec order:
- * add -> mul -> set -> unlock (Spec Section 10).
+ * unlock baselines -> add -> mul -> set -> unlock (Spec Section 10, D-004, D-009).
  */
 export class StatSheet {
   private readonly values: Map<string, number>;
@@ -12,31 +12,58 @@ export class StatSheet {
     const base = StatSheet.baseValues(content);
     const flags = new Set<string>();
 
-    const active: Array<[UpgradeDef, number]> = [];
+    const active: Array<[UpgradeDef, number, boolean]> = [];
     for (const upgrade of content.upgrades) {
       const level = upgradeLevels[upgrade.id] ?? 0;
       if (level > 0) {
-        active.push([upgrade, Math.min(level, upgrade.max)]);
+        const clamped = Math.min(level, upgrade.max);
+        const hasUnlock = upgrade.effects.some((e) => e.op === 'unlock' && e.value !== 0);
+        active.push([upgrade, clamped, hasUnlock]);
       }
     }
     active.sort((a, b) => (a[0].id < b[0].id ? -1 : a[0].id > b[0].id ? 1 : 0));
 
+    // Pre-collect unlock flags so D-009 level-1 unlock baselines are initialized before scaling
+    for (const [upgrade] of active) {
+      for (const eff of upgrade.effects) {
+        if (eff.op === 'unlock' && eff.value !== 0) {
+          flags.add(eff.stat);
+        }
+      }
+    }
+
+    // D-009: Initialize level-1 unlock baselines from constants.json
+    const c = content.constants;
+    if (flags.has('feature.echo_order1')) {
+      base.set('wall.reflectivity', c.waves.echoBaseReflectivity);
+    }
+    if (flags.has('feature.sympathy')) {
+      base.set('wave.sympathy_ratio', c.waves.sympathyUnlockRatio);
+    }
+    if (flags.has('feature.floor_tremor')) {
+      base.set('shard.tremor_kappa', c.shards.floorTremorUnlockKappa);
+    }
+
     // 1. add
-    for (const [upgrade, level] of active) {
+    for (const [upgrade, level, hasUnlock] of active) {
+      const scaleLevels = hasUnlock ? Math.max(0, level - 1) : level;
+      if (scaleLevels === 0) continue;
       for (const eff of upgrade.effects) {
         if (eff.op !== 'add') continue;
         const prev = base.get(eff.stat) ?? 0;
-        const next = prev + eff.value * level;
+        const next = prev + eff.value * scaleLevels;
         base.set(eff.stat, Number.isFinite(next) ? next : prev);
       }
     }
 
     // 2. mul
-    for (const [upgrade, level] of active) {
+    for (const [upgrade, level, hasUnlock] of active) {
+      const scaleLevels = hasUnlock ? Math.max(0, level - 1) : level;
+      if (scaleLevels === 0) continue;
       for (const eff of upgrade.effects) {
         if (eff.op !== 'mul') continue;
         const prev = base.get(eff.stat) ?? 1;
-        const next = prev * Math.pow(eff.value, level);
+        const next = prev * Math.pow(eff.value, scaleLevels);
         base.set(eff.stat, Number.isFinite(next) ? next : prev);
       }
     }
@@ -50,23 +77,22 @@ export class StatSheet {
       }
     }
 
-    // 4. unlock
-    for (const [upgrade] of active) {
-      for (const eff of upgrade.effects) {
-        if (eff.op === 'unlock' && eff.value !== 0) {
-          flags.add(eff.stat);
-        }
-      }
-    }
-
-    // Spec floors
+    // Spec floors & caps
     const decay = base.get('wave.decay');
     if (decay !== undefined) {
-      base.set('wave.decay', Math.max(decay, content.constants.waves.minDecay));
+      base.set('wave.decay', Math.max(decay, c.waves.minDecay));
     }
     const interval = base.get('striker.interval');
     if (interval !== undefined) {
-      base.set('striker.interval', Math.max(interval, content.constants.striker.minInterval));
+      base.set('striker.interval', Math.max(interval, c.striker.minInterval));
+    }
+    const refl = base.get('wall.reflectivity');
+    if (refl !== undefined) {
+      base.set('wall.reflectivity', Math.min(refl, 0.86));
+    }
+    const symp = base.get('wave.sympathy_ratio');
+    if (symp !== undefined) {
+      base.set('wave.sympathy_ratio', Math.min(symp, 0.6));
     }
 
     this.values = base;
@@ -79,6 +105,15 @@ export class StatSheet {
 
   isUnlocked(key: string): boolean {
     return this.unlocks.has(key);
+  }
+
+  static previewNextLevel(
+    content: ContentDB,
+    upgradeLevels: Record<string, number>,
+    upgradeID: string
+  ): StatSheet {
+    const nextLevels = { ...upgradeLevels, [upgradeID]: (upgradeLevels[upgradeID] ?? 0) + 1 };
+    return new StatSheet(content, nextLevels);
   }
 
   private static baseValues(content: ContentDB): Map<string, number> {

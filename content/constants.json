@@ -22,10 +22,12 @@
     "interferenceWindow": 0.12,
     "interferenceExponent": 1.3,
     "sympathyBaseRatio": 0.0,
+    "sympathyUnlockRatio": 0.20,
     "maxGeneration": 2,
     "maxPylonHops": 1,
     "pylonRefractoryPeriod": 0.25,
-    "wallReflectivity": 0.0
+    "wallReflectivity": 0.0,
+    "echoBaseReflectivity": 0.30
   },
   "shards": {
     "gravity": 900.0,
@@ -39,7 +41,8 @@
     "reposeMaxDelta": 2.0,
     "pileDampeningRadius": 80.0,
     "pileDampeningConstant": 40.0,
-    "baseTremorKappa": 0.0
+    "baseTremorKappa": 0.0,
+    "floorTremorUnlockKappa": 6.0
   },
   "mites": {
     "baseSpeed": 40.0,
@@ -56,7 +59,9 @@
     "minInterval": 0.4,
     "trueStrikeWindow": 0.08,
     "trueStrikeHumBonus": 0.05,
-    "baseTrueStrikeMultiplier": 3.0
+    "baseTrueStrikeMultiplier": 3.0,
+    "tirelessIdleSeconds": 60.0,
+    "tirelessTempoMultiplier": 1.3
   },
   "hum": {
     "thresholdBellMultiplier": 3.0,

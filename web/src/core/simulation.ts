@@ -1,4 +1,9 @@
-import { applyCrystalStrain, seedChamber1Crystals, stepCrystalRegrow } from './crystalSystem';
+import {
+  applyCrystalStrain,
+  ensureSeal1Crystal,
+  seedChamber1Crystals,
+  stepCrystalRegrow
+} from './crystalSystem';
 import { MiteSystem, syncMiteCount } from './miteSystem';
 import { SplitMix64 } from './rng';
 import { computePileDampening, createEmptyHeightmap, ShardSystem } from './shardSystem';
@@ -20,7 +25,7 @@ import type {
   ShardParticle,
   Wave
 } from './types';
-import { canAfford, CURRENCY_ORDER, upgradeCostForLevel } from './types';
+import { canAfford, CURRENCY_ORDER, CURRENT_SCHEMA_VERSION, upgradeCostForLevel } from './types';
 import { WaveSystem } from './waveSystem';
 
 export function createInitialGameState(content: ContentDB, seed: bigint | number = 1n): GameState {
@@ -33,7 +38,7 @@ export function createInitialGameState(content: ContentDB, seed: bigint | number
 
   const rng = new SplitMix64(seed);
   return {
-    schemaVersion: 1,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     tick: 0,
     rngStateHex: rng.getStateHex(),
     currencies,
@@ -44,6 +49,7 @@ export function createInitialGameState(content: ContentDB, seed: bigint | number
     humLevel: 0,
     nextWaveID: 1,
     unlockedChambers: 1,
+    sealStages: {},
     crystals: seedChamber1Crystals(content),
     floorHeightmap: createEmptyHeightmap(
       content.constants.world.width,
@@ -77,11 +83,16 @@ export class Simulation {
   constructor(content: ContentDB, state?: GameState) {
     this.content = content;
     this.state = state ? structuredClone(state) : createInitialGameState(content);
+    if (!this.state.sealStages) {
+      this.state.sealStages = {};
+    }
     this.rng = SplitMix64.fromStateHex(this.state.rngStateHex);
     this.cachedStats = new StatSheet(content, this.state.upgradeLevels);
 
     if (this.state.crystals.length === 0) {
       this.state.crystals = seedChamber1Crystals(content);
+    } else {
+      ensureSeal1Crystal(this.state, content);
     }
     if (this.state.floorHeightmap.bins.length === 0) {
       this.state.floorHeightmap = createEmptyHeightmap(
@@ -118,7 +129,7 @@ export class Simulation {
   }
 
   get strikerBeatProgress(): number {
-    return strikerBeatProgress(this.state, this.cachedStats);
+    return strikerBeatProgress(this.state, this.cachedStats, this.content.constants);
   }
 
   step(commands: readonly PlayerCommand[] = []): GameEvent[] {
@@ -129,26 +140,57 @@ export class Simulation {
       this.handleCommand(cmd, events);
     }
 
-    if (tickStriker(this.state, this.cachedStats, dt, events)) {
+    if (tickStriker(this.state, this.cachedStats, this.content.constants, dt, events)) {
       this.spawnGreatBellWave(1.0, events);
     }
 
     const strainHits = this.waveSystem.step(this.state, this.cachedStats, this.content, dt);
+    const sympathyUnlocked = this.cachedStats.isUnlocked('feature.sympathy');
+    const sympathyRatio = this.cachedStats.value('wave.sympathy_ratio');
+    const maxGen = Math.floor(this.cachedStats.value('wave.max_generation'));
+
     for (const hit of strainHits) {
-      const fracture = applyCrystalStrain(hit, this.state, this.content, events);
-      if (fracture) {
+      const outcome = applyCrystalStrain(hit, this.state, this.content, events);
+      for (const drop of outcome.shardDrops) {
         this.shardSystem.spawnShards(
-          fracture.position,
-          fracture.pitch,
-          fracture.yieldAmount,
+          drop.position,
+          drop.pitch,
+          drop.amount,
           this.content.constants,
           this.rng
         );
       }
+
+      // Sympathetic re-emission (Spec Section 3, D-010)
+      if (sympathyUnlocked && sympathyRatio > 0 && outcome.sympathySource) {
+        const nextGen = outcome.sympathySource.maxGeneration + 1;
+        if (nextGen <= maxGen) {
+          this.waveSystem.spawnWave(
+            outcome.sympathySource.position,
+            outcome.sympathySource.strain * sympathyRatio,
+            outcome.sympathySource.pitch,
+            'crystal',
+            this.state,
+            this.cachedStats,
+            this.content,
+            events,
+            dt,
+            nextGen,
+            0
+          );
+        }
+      }
     }
 
     stepCrystalRegrow(this.state, dt);
-    this.shardSystem.step(this.state, this.content.constants, dt, events);
+    this.shardSystem.step(
+      this.state,
+      this.cachedStats,
+      this.content.constants,
+      this.waveSystem.activeWaves,
+      dt,
+      events
+    );
     this.miteSystem.step(
       this.state,
       this.cachedStats,
@@ -213,7 +255,9 @@ export class Simulation {
       this.cachedStats,
       this.content,
       events,
-      Simulation.fixedDeltaTime
+      Simulation.fixedDeltaTime,
+      0,
+      0
     );
   }
 
@@ -226,7 +270,11 @@ export class Simulation {
     if (currentLevel >= def.max) return;
 
     const targetPurchases =
-      count === 'one' ? 1 : count === 'ten' ? Math.min(10, def.max - currentLevel) : def.max - currentLevel;
+      count === 'one'
+        ? 1
+        : count === 'ten'
+          ? Math.min(10, def.max - currentLevel)
+          : def.max - currentLevel;
 
     let level = currentLevel;
     let purchased = 0;

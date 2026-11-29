@@ -1,20 +1,53 @@
 import type { GameState } from '../core/types';
+import { CURRENT_SCHEMA_VERSION } from '../core/types';
 
 const SAVE_KEY = 'tollworks.save.v1';
-const BACKUP_KEY = 'tollworks.save.v1.backup';
+const BACKUP_KEYS = [
+  'tollworks.save.v1.backup1',
+  'tollworks.save.v1.backup2',
+  'tollworks.save.v1.backup3',
+  'tollworks.save.v1.backup'
+];
+const SETTINGS_KEY = 'tollworks.settings.v1';
 
 export interface SaveEnvelope {
   savedAtMs: number;
   state: GameState;
 }
 
+export interface UserSettings {
+  scientificNotation: boolean;
+  reduceMotion: boolean;
+}
+
+export function migrateGameState(raw: Partial<GameState>): GameState | null {
+  if (!raw || typeof raw.schemaVersion !== 'number') return null;
+  if (raw.schemaVersion < 1 || raw.schemaVersion > CURRENT_SCHEMA_VERSION) return null;
+
+  const state = structuredClone(raw) as GameState;
+
+  // v1 -> v2: add sealStages map (Seal 1 crystal is seeded by Simulation constructor if absent)
+  if (state.schemaVersion === 1) {
+    if (!state.sealStages || typeof state.sealStages !== 'object') {
+      state.sealStages = {};
+    }
+    state.schemaVersion = 2;
+  }
+
+  return state;
+}
+
 export class SaveManager {
   static save(state: GameState): void {
     try {
+      // Rotate 3 backups: backup2 -> backup3, backup1 -> backup2, current -> backup1
+      const b2 = localStorage.getItem(BACKUP_KEYS[1]);
+      if (b2) localStorage.setItem(BACKUP_KEYS[2], b2);
+      const b1 = localStorage.getItem(BACKUP_KEYS[0]);
+      if (b1) localStorage.setItem(BACKUP_KEYS[1], b1);
       const previous = localStorage.getItem(SAVE_KEY);
-      if (previous) {
-        localStorage.setItem(BACKUP_KEY, previous);
-      }
+      if (previous) localStorage.setItem(BACKUP_KEYS[0], previous);
+
       const envelope: SaveEnvelope = {
         savedAtMs: Date.now(),
         state
@@ -26,16 +59,19 @@ export class SaveManager {
   }
 
   static load(): SaveEnvelope | null {
-    for (const key of [SAVE_KEY, BACKUP_KEY]) {
+    for (const key of [SAVE_KEY, ...BACKUP_KEYS]) {
       try {
         const raw = localStorage.getItem(key);
         if (!raw) continue;
         const parsed = JSON.parse(raw) as Partial<SaveEnvelope>;
-        if (parsed && parsed.state && typeof parsed.state.schemaVersion === 'number') {
-          return {
-            savedAtMs: typeof parsed.savedAtMs === 'number' ? parsed.savedAtMs : Date.now(),
-            state: parsed.state
-          };
+        if (parsed && parsed.state) {
+          const migrated = migrateGameState(parsed.state);
+          if (migrated) {
+            return {
+              savedAtMs: typeof parsed.savedAtMs === 'number' ? parsed.savedAtMs : Date.now(),
+              state: migrated
+            };
+          }
         }
       } catch {
         continue;
@@ -47,7 +83,9 @@ export class SaveManager {
   static clear(): void {
     try {
       localStorage.removeItem(SAVE_KEY);
-      localStorage.removeItem(BACKUP_KEY);
+      for (const key of BACKUP_KEYS) {
+        localStorage.removeItem(key);
+      }
     } catch {
       // Ignore
     }
@@ -74,12 +112,39 @@ export class SaveManager {
       }
       const json = new TextDecoder().decode(bytes);
       const parsed = JSON.parse(json) as Partial<SaveEnvelope>;
-      if (parsed && parsed.state && typeof parsed.state.schemaVersion === 'number') {
-        return parsed.state;
+      if (parsed && parsed.state) {
+        return migrateGameState(parsed.state);
       }
       return null;
     } catch {
       return null;
+    }
+  }
+
+  static loadSettings(): UserSettings {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) return { scientificNotation: false, reduceMotion: prefersReduced };
+      const parsed = JSON.parse(raw) as Partial<UserSettings>;
+      return {
+        scientificNotation: Boolean(parsed.scientificNotation),
+        reduceMotion:
+          typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : prefersReduced
+      };
+    } catch {
+      return { scientificNotation: false, reduceMotion: prefersReduced };
+    }
+  }
+
+  static saveSettings(settings: UserSettings): void {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch {
+      // Ignore
     }
   }
 }

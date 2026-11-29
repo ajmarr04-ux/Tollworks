@@ -1,17 +1,50 @@
+import { unlockDiscovery } from './strikerSystem';
 import type { ContentDB, CrystalState, GameEvent, GameState, Pitch, Vec2 } from './types';
 import type { StrainApplication } from './waveSystem';
 
-export interface FractureResult {
-  socketID: number;
+export const SEAL_1_SOCKET_ID = 1000;
+
+export interface ShardDrop {
   position: Vec2;
   pitch: Pitch;
-  yieldAmount: number;
+  amount: number;
+}
+
+export interface StrainOutcome {
+  shardDrops: ShardDrop[];
+  sympathySource?: {
+    position: Vec2;
+    pitch: Pitch;
+    strain: number;
+    maxGeneration: number;
+  };
+}
+
+export function createSeal1Crystal(content: ContentDB): CrystalState {
+  const chamber1 = content.chambers.find((c) => c.index === 1);
+  const sealHP = chamber1?.sealHP ?? 2000;
+  const pitch = chamber1?.pitch ?? 'quartz';
+  return {
+    socketID: SEAL_1_SOCKET_ID,
+    chamberIndex: 1,
+    position: {
+      x: content.constants.world.bellX,
+      y: content.constants.world.chamberHeight - 35
+    },
+    pitch,
+    kind: 'seal',
+    hp: sealHP,
+    maxHP: sealHP,
+    yieldAmount: 0,
+    regrowTimer: 0,
+    isAlive: true
+  };
 }
 
 export function seedChamber1Crystals(content: ContentDB): CrystalState[] {
   const chamber1 = content.chambers.find((c) => c.index === 1);
   if (!chamber1) return [];
-  return chamber1.sockets.map((socket) => ({
+  const crystals: CrystalState[] = chamber1.sockets.map((socket) => ({
     socketID: socket.id,
     chamberIndex: chamber1.index,
     position: { x: socket.x, y: socket.y },
@@ -23,6 +56,21 @@ export function seedChamber1Crystals(content: ContentDB): CrystalState[] {
     regrowTimer: 0,
     isAlive: true
   }));
+  crystals.push(createSeal1Crystal(content));
+  return crystals;
+}
+
+export function ensureSeal1Crystal(state: GameState, content: ContentDB): void {
+  const hasSeal1 = state.crystals.some((c) => c.kind === 'seal' && c.chamberIndex === 1);
+  if (!hasSeal1) {
+    const seal = createSeal1Crystal(content);
+    const stage = state.sealStages[1] ?? 0;
+    if (stage >= 5) {
+      seal.hp = 0;
+      seal.isAlive = false;
+    }
+    state.crystals.push(seal);
+  }
 }
 
 export function applyCrystalStrain(
@@ -30,12 +78,72 @@ export function applyCrystalStrain(
   state: GameState,
   content: ContentDB,
   events: GameEvent[]
-): FractureResult | null {
+): StrainOutcome {
+  const outcome: StrainOutcome = { shardDrops: [] };
   const crystal = state.crystals.find((c) => c.socketID === hit.crystalID);
-  if (!crystal || !crystal.isAlive) return null;
+  if (!crystal || !crystal.isAlive) return outcome;
 
-  crystal.hp = Math.max(0, crystal.hp - hit.strain);
-  events.push({ type: 'crystalHit', crystalID: crystal.socketID, k: hit.k, strain: hit.strain });
+  const archetype = content.crystals.archetypes.find((a) => a.kind === crystal.kind);
+  const chamber = content.chambers.find((c) => c.index === crystal.chamberIndex);
+  const requiredK =
+    crystal.kind === 'seal'
+      ? (chamber?.sealRequiredK ?? archetype?.minRequiredK ?? 1)
+      : (archetype?.minRequiredK ?? 1);
+
+  if (hit.k < requiredK) {
+    if (crystal.kind === 'seal') {
+      events.push({ type: 'sealBlocked', chamber: crystal.chamberIndex, requiredK });
+    }
+    return outcome;
+  }
+
+  const strainMult = archetype?.strainMultiplier ?? 1.0;
+  const effectiveStrain = hit.strain * strainMult;
+  if (effectiveStrain <= 0) return outcome;
+
+  crystal.hp = Math.max(0, crystal.hp - effectiveStrain);
+  events.push({
+    type: 'crystalHit',
+    crystalID: crystal.socketID,
+    k: hit.k,
+    strain: effectiveStrain
+  });
+
+  if (crystal.kind === 'seal') {
+    const totalStages = archetype?.sealStages ?? 5;
+    const dropRatio = archetype?.sealStageDropRatio ?? 0.04;
+    const prevStage = state.sealStages[crystal.chamberIndex] ?? 0;
+    const damageRatio = crystal.maxHP > 0 ? (crystal.maxHP - crystal.hp) / crystal.maxHP : 1;
+    const targetStage =
+      crystal.hp <= 1e-9
+        ? totalStages
+        : Math.min(totalStages, Math.floor(damageRatio * totalStages + 1e-9));
+
+    for (let stage = prevStage + 1; stage <= targetStage; stage++) {
+      state.sealStages[crystal.chamberIndex] = stage;
+      events.push({ type: 'sealStage', chamber: crystal.chamberIndex, stage });
+
+      const dropAmount = crystal.maxHP * dropRatio;
+      if (dropAmount > 0) {
+        outcome.shardDrops.push({
+          position: { x: crystal.position.x, y: crystal.position.y - 24 },
+          pitch: crystal.pitch,
+          amount: dropAmount
+        });
+      }
+
+      if (crystal.chamberIndex === 1 && stage === 1) {
+        unlockDiscovery('discovery.polishing_rig', state, events);
+      }
+      if (crystal.chamberIndex === 1 && stage >= totalStages) {
+        crystal.isAlive = false;
+        crystal.hp = 0;
+        state.unlockedChambers = Math.max(state.unlockedChambers, 2);
+        unlockDiscovery('discovery.seal1_broken', state, events);
+      }
+    }
+    return outcome;
+  }
 
   if (crystal.hp <= 1e-9) {
     crystal.isAlive = false;
@@ -48,19 +156,34 @@ export function applyCrystalStrain(
       yieldAmount: crystal.yieldAmount,
       k: hit.k
     });
-    return {
-      socketID: crystal.socketID,
+
+    if (hit.k >= 2) {
+      unlockDiscovery('discovery.first_interference', state, events);
+    }
+
+    outcome.shardDrops.push({
       position: { x: crystal.position.x, y: crystal.position.y },
       pitch: crystal.pitch,
-      yieldAmount: crystal.yieldAmount
-    };
+      amount: crystal.yieldAmount
+    });
+
+    if (archetype?.emitsSympathy) {
+      outcome.sympathySource = {
+        position: { x: crystal.position.x, y: crystal.position.y },
+        pitch: crystal.pitch,
+        strain: effectiveStrain,
+        maxGeneration: hit.maxGeneration
+      };
+    }
   }
-  return null;
+
+  return outcome;
 }
 
 export function stepCrystalRegrow(state: GameState, dt: number): void {
   for (const crystal of state.crystals) {
     if (crystal.isAlive) continue;
+    if (crystal.kind === 'seal' || crystal.kind === 'lid') continue;
     crystal.regrowTimer -= dt;
     if (crystal.regrowTimer <= 1e-9) {
       crystal.isAlive = true;

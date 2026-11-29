@@ -18,6 +18,7 @@ const worldW = content.constants.world.width;
 const worldH = content.constants.world.chamberHeight;
 
 const saved = SaveManager.load();
+const initialSettings = SaveManager.loadSettings();
 let simulation = new Simulation(content, saved?.state ?? createInitialGameState(content, 1n));
 const audio = new WebAudioEngine();
 
@@ -27,6 +28,7 @@ const cavernCanvas = document.getElementById('cavern-canvas') as HTMLCanvasEleme
 
 const waveRenderer = new WaveWebGLRenderer(waveCanvas, worldW, worldH);
 const cavernRenderer = new CavernRenderer(cavernCanvas, worldW, worldH);
+cavernRenderer.setReduceMotion(initialSettings.reduceMotion);
 
 const pendingCommands: PlayerCommand[] = [];
 let accumulator = 0;
@@ -36,30 +38,40 @@ let lastFrameTime = performance.now();
 let canvasPixelW = 390;
 let canvasPixelH = 700;
 
-const hud = new HUDController({
-  onBuyUpgrade: (upgradeID) => {
-    audio.unlock();
-    pendingCommands.push({ type: 'buy', upgradeID, count: 'one' });
+const hud = new HUDController(
+  {
+    onBuyUpgrade: (upgradeID, count) => {
+      audio.unlock();
+      pendingCommands.push({ type: 'buy', upgradeID, count });
+    },
+    onHighlightSystem: (tag) => {
+      cavernRenderer.highlightSystem(tag);
+    },
+    onToggleSound: () => {
+      audio.unlock();
+      audio.isEnabled = !audio.isEnabled;
+      return audio.isEnabled;
+    },
+    onSettingsChanged: (settings) => {
+      cavernRenderer.setReduceMotion(settings.reduceMotion);
+      hud.update(simulation);
+    },
+    onExportCode: () => SaveManager.exportBase64(simulation.snapshot),
+    onImportCode: (code) => {
+      const imported = SaveManager.importBase64(code);
+      if (!imported) return false;
+      simulation = new Simulation(content, imported);
+      SaveManager.save(simulation.snapshot);
+      hud.update(simulation);
+      return true;
+    },
+    onResetProgress: () => {
+      simulation = new Simulation(content, createInitialGameState(content, 1n));
+      hud.update(simulation);
+    }
   },
-  onToggleSound: () => {
-    audio.unlock();
-    audio.isEnabled = !audio.isEnabled;
-    return audio.isEnabled;
-  },
-  onExportCode: () => SaveManager.exportBase64(simulation.snapshot),
-  onImportCode: (code) => {
-    const imported = SaveManager.importBase64(code);
-    if (!imported) return false;
-    simulation = new Simulation(content, imported);
-    SaveManager.save(simulation.snapshot);
-    hud.update(simulation);
-    return true;
-  },
-  onResetProgress: () => {
-    simulation = new Simulation(content, createInitialGameState(content, 1n));
-    hud.update(simulation);
-  }
-});
+  initialSettings
+);
 
 function resizeCanvases(): void {
   const rect = stageEl.getBoundingClientRect();
@@ -99,6 +111,13 @@ cavernCanvas.addEventListener('pointerdown', (e) => {
     audio.playStrikeImmediately(simulation.snapshot.greatBellPitch, effectiveA0);
     cavernRenderer.triggerBellRecoil(false);
     pendingCommands.push({ type: 'strike', bellID: 0 });
+    return;
+  }
+
+  const tappedStructure = cavernRenderer.hitTestStructure(worldX, worldY, simulation);
+  if (tappedStructure) {
+    hud.openStructure(tappedStructure);
+    hud.update(simulation);
   }
 });
 
@@ -154,7 +173,12 @@ function frame(now: number): void {
 
   const interpFraction = Math.min(Math.max(accumulator / fixedDT, 0), 1);
   const topWaves = simulation.topWavesForRendering(MAX_RENDERED_WAVES);
-  waveRenderer.render(topWaves, simulation.snapshot.tick, interpFraction);
+  waveRenderer.render(
+    topWaves,
+    simulation.stats.value('wall.reflectivity'),
+    simulation.snapshot.tick,
+    interpFraction
+  );
   cavernRenderer.render(
     simulation,
     dtFrame,

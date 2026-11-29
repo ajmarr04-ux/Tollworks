@@ -1,3 +1,4 @@
+import type { StatSheet } from './statSheet';
 import type {
   ContentDB,
   GameEvent,
@@ -8,22 +9,72 @@ import type {
   Wave
 } from './types';
 import { pitchIndex, waveAmplitude, waveRadius } from './types';
-import type { StatSheet } from './statSheet';
 
 export interface StrainApplication {
   crystalID: number;
   k: number;
   strain: number;
+  maxGeneration: number;
+}
+
+export interface WaveImage {
+  imageIndex: number;
+  origin: Vec2;
+  ampMultiplier: number;
 }
 
 interface BufferedHit {
   waveKey: string;
   weightedAmp: number;
+  generation: number;
 }
 
 interface HitWindow {
   remaining: number;
   hits: BufferedHit[];
+}
+
+/**
+ * Computes direct + method-of-images reflected wave origins for a wave (Spec Section 3).
+ * Side walls sit at x = 0 and x = worldWidth (390 u).
+ */
+export function expandWaveImages(
+  wave: Wave,
+  worldWidth: number,
+  reflectivity: number
+): WaveImage[] {
+  const images: WaveImage[] = [
+    { imageIndex: 0, origin: wave.origin, ampMultiplier: 1.0 }
+  ];
+  if (wave.reflectionOrder >= 1 && reflectivity > 1e-6) {
+    const twoW = 2 * worldWidth;
+    images.push(
+      { imageIndex: 1, origin: { x: -wave.origin.x, y: wave.origin.y }, ampMultiplier: reflectivity },
+      {
+        imageIndex: 2,
+        origin: { x: twoW - wave.origin.x, y: wave.origin.y },
+        ampMultiplier: reflectivity
+      }
+    );
+    if (wave.reflectionOrder >= 2) {
+      const refl2 = reflectivity * reflectivity;
+      if (refl2 > 1e-6) {
+        images.push(
+          {
+            imageIndex: 3,
+            origin: { x: wave.origin.x - twoW, y: wave.origin.y },
+            ampMultiplier: refl2
+          },
+          {
+            imageIndex: 4,
+            origin: { x: wave.origin.x + twoW, y: wave.origin.y },
+            ampMultiplier: refl2
+          }
+        );
+      }
+    }
+  }
+  return images;
 }
 
 export class WaveSystem {
@@ -55,7 +106,9 @@ export class WaveSystem {
     stats: StatSheet,
     content: ContentDB,
     events: GameEvent[],
-    dt: number
+    dt: number,
+    generation = 0,
+    hops = 0
   ): Wave | null {
     const maxA0 = stats.value('bell.great.a0') * content.constants.waves.maxAmplitudeMultiplierOfBell;
     const clampedA0 = Math.min(Math.max(rawA0, 0), maxA0);
@@ -67,6 +120,12 @@ export class WaveSystem {
     const speed =
       content.constants.waves.baseSpeed * (1 + content.constants.waves.pitchSpeedBonusPerIndex * pIdx);
 
+    const reflectionOrder = stats.isUnlocked('feature.echo_order2')
+      ? 2
+      : stats.isUnlocked('feature.echo_order1')
+        ? 1
+        : 0;
+
     const wave: Wave = {
       id: state.nextWaveID,
       origin: { x: origin.x, y: origin.y },
@@ -75,10 +134,10 @@ export class WaveSystem {
       decay: stats.value('wave.decay'),
       speed,
       pitch,
-      generation: 0,
-      hops: 0,
+      generation,
+      hops,
       sourceKind,
-      reflectionOrder: 0
+      reflectionOrder
     };
     state.nextWaveID += 1;
 
@@ -110,6 +169,8 @@ export class WaveSystem {
   ): StrainApplication[] {
     const tick = state.tick;
     const windowDuration = stats.value('interference.window');
+    const worldWidth = content.constants.world.width;
+    const reflectivity = stats.value('wall.reflectivity');
 
     for (const wave of this.waves) {
       const prevAge = Math.max(0, (tick - wave.birthTick) * dt);
@@ -117,28 +178,34 @@ export class WaveSystem {
       const rPrev = waveRadius(wave, prevAge);
       const rNow = waveRadius(wave, nextAge);
       const ampNow = waveAmplitude(wave, nextAge);
+      const images = expandWaveImages(wave, worldWidth, reflectivity);
 
-      for (const crystal of state.crystals) {
-        if (!crystal.isAlive) continue;
-        const dx = crystal.position.x - wave.origin.x;
-        const dy = crystal.position.y - wave.origin.y;
-        const dist = Math.hypot(dx, dy);
-        if (!(rPrev < dist && dist <= rNow)) continue;
+      for (const img of images) {
+        const effAmp = ampNow * img.ampMultiplier;
+        if (effAmp <= 1e-6) continue;
 
-        const tripleKey = `${wave.id}:0:${crystal.socketID}`;
-        if (this.hitTriples.has(tripleKey)) continue;
-        this.hitTriples.add(tripleKey);
+        for (const crystal of state.crystals) {
+          if (!crystal.isAlive) continue;
+          const dx = crystal.position.x - img.origin.x;
+          const dy = crystal.position.y - img.origin.y;
+          const dist = Math.hypot(dx, dy);
+          if (!(rPrev < dist && dist <= rNow)) continue;
 
-        const res = WaveSystem.resonance(wave.pitch, crystal.pitch, stats, content);
-        const weightedAmp = ampNow * res;
-        const waveKey = `${wave.id}:0`;
+          const tripleKey = `${wave.id}:${img.imageIndex}:${crystal.socketID}`;
+          if (this.hitTriples.has(tripleKey)) continue;
+          this.hitTriples.add(tripleKey);
 
-        let buf = this.hitBuffers.get(crystal.socketID);
-        if (!buf) {
-          buf = { remaining: windowDuration, hits: [] };
-          this.hitBuffers.set(crystal.socketID, buf);
+          const res = WaveSystem.resonance(wave.pitch, crystal.pitch, stats, content);
+          const weightedAmp = effAmp * res;
+          const waveKey = `${wave.id}:${img.imageIndex}`;
+
+          let buf = this.hitBuffers.get(crystal.socketID);
+          if (!buf) {
+            buf = { remaining: windowDuration, hits: [] };
+            this.hitBuffers.set(crystal.socketID, buf);
+          }
+          buf.hits.push({ waveKey, weightedAmp, generation: wave.generation });
         }
-        buf.hits.push({ waveKey, weightedAmp });
       }
     }
 
@@ -154,10 +221,14 @@ export class WaveSystem {
         const distinct = new Set(buf.hits.map((h) => h.waveKey));
         const k = distinct.size;
         let sum = 0;
-        for (const h of buf.hits) sum += h.weightedAmp;
+        let maxGeneration = 0;
+        for (const h of buf.hits) {
+          sum += h.weightedAmp;
+          if (h.generation > maxGeneration) maxGeneration = h.generation;
+        }
         const strain = k > 0 ? sum * Math.pow(k, gamma - 1) : 0;
         if (strain > 0) {
-          applications.push({ crystalID, k, strain });
+          applications.push({ crystalID, k, strain, maxGeneration });
         }
         this.hitBuffers.delete(crystalID);
       }

@@ -1,6 +1,8 @@
 import type { StatSheet } from './statSheet';
 import type { ConstantsDef, GameEvent, GameState } from './types';
 
+const TRUE_STRIKE_CONSUMED_SENTINEL = 1000;
+
 export function unlockDiscovery(id: string, state: GameState, events: GameEvent[]): void {
   if (!state.unlockedDiscoveries.includes(id)) {
     state.unlockedDiscoveries.push(id);
@@ -17,9 +19,31 @@ export function checkM1Discoveries(state: GameState, events: GameEvent[]): void 
   }
 }
 
-export function strikerBeatProgress(state: GameState, stats: StatSheet): number {
+export function effectiveStrikerInterval(
+  state: GameState,
+  stats: StatSheet,
+  constants: ConstantsDef
+): number {
+  const base = Math.max(stats.value('striker.interval'), constants.striker.minInterval);
+  if (
+    stats.isUnlocked('feature.striker_tireless') &&
+    state.striker.timeSinceLastTouch >= constants.striker.tirelessIdleSeconds
+  ) {
+    return Math.max(
+      constants.striker.minInterval,
+      base / constants.striker.tirelessTempoMultiplier
+    );
+  }
+  return base;
+}
+
+export function strikerBeatProgress(
+  state: GameState,
+  stats: StatSheet,
+  constants: ConstantsDef
+): number {
   if (!stats.isUnlocked('feature.striker')) return 0;
-  const interval = Math.max(stats.value('striker.interval'), 0.1);
+  const interval = Math.max(effectiveStrikerInterval(state, stats, constants), 0.1);
   return Math.min(Math.max(1 - state.striker.beatTimer / interval, 0), 1);
 }
 
@@ -29,18 +53,22 @@ export function strikerBeatProgress(state: GameState, stats: StatSheet): number 
 export function tickStriker(
   state: GameState,
   stats: StatSheet,
+  constants: ConstantsDef,
   dt: number,
   events: GameEvent[]
 ): boolean {
   state.striker.timeSinceLastTouch += dt;
   if (!stats.isUnlocked('feature.striker')) return false;
 
-  const interval = Math.max(stats.value('striker.interval'), 0.1);
+  const interval = Math.max(effectiveStrikerInterval(state, stats, constants), 0.1);
   if (state.striker.beatTimer <= 0 && state.striker.timeSinceLastBeat === 0) {
     state.striker.beatTimer = interval;
   }
 
-  state.striker.timeSinceLastBeat += dt;
+  state.striker.timeSinceLastBeat = Math.min(
+    state.striker.timeSinceLastBeat + dt,
+    TRUE_STRIKE_CONSUMED_SENTINEL
+  );
   state.striker.beatTimer -= dt;
 
   if (state.striker.beatTimer <= 1e-9) {
@@ -71,16 +99,19 @@ export function evaluateManualStrike(
   if (!stats.isUnlocked('feature.striker')) return 1.0;
 
   const windowSec = stats.value('striker.true_strike_window');
-  const nearUpcomingBeat = !state.striker.beatConsumed && state.striker.beatTimer <= windowSec;
+  const nearUpcomingBeat =
+    !state.striker.beatConsumed && state.striker.beatTimer <= windowSec + 1e-9;
   const nearRecentBeat =
     !state.striker.beatConsumed &&
     state.striker.timeSinceLastBeat > 0 &&
-    state.striker.timeSinceLastBeat <= windowSec;
+    state.striker.timeSinceLastBeat <= windowSec + 1e-9;
 
   if (nearUpcomingBeat || nearRecentBeat) {
     if (nearUpcomingBeat) {
       state.striker.beatConsumed = true;
     }
+    // D-008: prevent double True Strike on the same beat
+    state.striker.timeSinceLastBeat = TRUE_STRIKE_CONSUMED_SENTINEL;
     state.humLevel = Math.min(1, state.humLevel + constants.striker.trueStrikeHumBonus);
     events.push({ type: 'trueStrike' });
     return stats.value('striker.true_strike_multiplier');

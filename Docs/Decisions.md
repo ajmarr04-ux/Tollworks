@@ -48,3 +48,19 @@ Per Spec Section 13 ("If a spec rule is ambiguous, choose the simplest reading, 
 - **Date:** 2026-11-29
 - **Context:** Testing native iOS builds on a physical iPhone requires a Mac + Xcode or a paid Apple Developer account for TestFlight. To enable zero-friction iPhone testing without a Mac, we are pivoting active gameplay development to a mobile-first WebGL + Web Audio PWA hosted on GitHub Pages.
 - **Decision:** Add `web/` (TypeScript + Vite + WebGL 64-ring fragment shader + Web Audio + `localStorage` auto-save & base64 export/import) reading directly from repo-root `content/*.json` and reusing the pre-rendered modal bell/ping `.wav` samples from `tools/render_audio.py`. Core Haptics and Dynamic Island Live Activities are deferred until an optional Capacitor/native wrapper pass.
+
+## D-009: Level-1 Unlock Baselines for Echo, Sympathy, and Floor Tremor
+- **Date:** 2026-11-29
+- **Context:** Spec Section 5 defines `Polish Walls` (ρ = 0.30 at level 1, then +0.07/lvl to 0.86), `Sympathetic Stone` (σ = 0.20 at level 1, then +0.05/lvl to 0.60), and `Floor Tremor` (unlocks κ, then ×1.25/lvl) as unlocking a non-zero baseline on level 1 and scaling on levels `2..max`.
+- **Decision:** Store the level-1 baselines in `content/constants.json` (`echoBaseReflectivity = 0.30`, `sympathyUnlockRatio = 0.20`, `floorTremorUnlockKappa = 6.0`). In `StatSheet`, any upgrade containing both an `unlock` effect and a scaling (`add`/`mul`) effect activates the unlock baseline at level 1 and applies its scaling effect `level - 1` times.
+
+## D-010: Sympathy Generation Inheritance & Bounded Chains
+- **Date:** 2026-11-29
+- **Context:** A crystal can fracture at the close of an interference window containing waves of different generations.
+- **Decision:** Sympathetic re-emission sets `generation = max(windowWaveGenerations) + 1`, and only emits if `generation <= wave.max_generation` (`G_max`). This guarantees every sympathetic cascade terminates strictly within `G_max` hops.
+
+## D-011: Seal 1 Geometry, Schema v2 Migration, and End-of-M2 State
+- **Date:** 2026-11-29
+- **Context:** Chamber 1 ends at Seal 1 (`sealHP = 2000`, 5 crack stages, `sealStageDropRatio = 0.04`). M1 saves (`schemaVersion: 1`) did not include Seal 1 or `sealStages`.
+- **Decision:** Place Seal 1 at `(195, 665)` (radius `60 u`, `socketID = 1000`), bump `GameState.schemaVersion` to `2` with `sealStages: Record<number, number>`, and migrate `v1 → v2` saves automatically in `SaveManager` by seeding Seal 1 if absent. Breaking Seal 1 Stage 5 unlocks `discovery.seal1_broken`, sets `unlockedChambers = 2`, opens a warm Amber aperture glow at the ceiling, and keeps Chamber 1 playable until Chamber 2 & camera panning arrive in M3.
+
