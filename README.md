@@ -2,33 +2,27 @@
 
 *Every sound is a hammer. Make the cavern sing until the stone gives way.*
 
-Tollworks is a portrait-only iOS 17+ incremental game written in Swift 6 (SwiftUI + SpriteKit) with a pure-Swift deterministic simulation core (`GameCore`).
+Tollworks is a mobile-first portrait incremental game built as a **TypeScript + Vite + WebGL + Web Audio PWA**, automatically deployed to GitHub Pages for instant iPhone playtesting without needing a Mac or Xcode.
 
-See [Tollworks — iOS Incremental Game Spec.md](Tollworks%20—%20iOS%20Incremental%20Game%20Spec.md) for the full design specification, [Docs/Interfaces.md](Docs/Interfaces.md) for cross-module contracts, and [Docs/Decisions.md](Docs/Decisions.md) for architectural decisions.
+- **Live Playtest Build:** `https://ajmarr04-ux.github.io/Tollworks/` (on iPhone Safari, tap **Share → Add to Home Screen** for full-screen standalone mode and persistent local saves)
+- **Design Spec:** [Tollworks — iOS Incremental Game Spec.md](Tollworks%20%E2%80%94%20iOS%20Incremental%20Game%20Spec.md)
+- **Architectural Decisions:** [Docs/Decisions.md](Docs/Decisions.md)
 
 ## Repository Layout
 
-- `content/` — Validated JSON definitions (`constants.json`, `chambers.json`, `crystals.json`, `upgrades.json`, `discoveries.json`, `island.json`)
-- `Sources/Content` — Typed content models, JSON loader, and schema/referential validator
-- `Sources/GameCore` — Pure-Swift 60 Hz deterministic simulation engine, `StatSheet`, `SplitMix64` RNG
-- `Sources/BalanceBot` — Headless CLI runner for balance & pacing verification (not shipped in the iOS app)
-- `App/Tollworks` — iOS 17+ SwiftUI/SpriteKit app shell and String Catalog (`Localizable.xcstrings`)
-- `project.yml` — XcodeGen specification for generating `Tollworks.xcodeproj`
+- `content/` — Single source of truth for game constants, chambers, crystals, upgrades, and discoveries JSON.
+- `web/` — TypeScript + Vite + WebGL/Canvas + Web Audio PWA (`src/core/`, `src/scene/`, `src/audio/`, `src/persistence/`, `src/ui/`, `tests/`).
+- `tools/render_audio.py` — Offline modal bell & crystal ping `.wav` synthesizer (C-major pentatonic).
+- `.github/workflows/deploy-web.yml` — Automated Vitest + Vite build CI and GitHub Pages deployment.
 
-## Quick Start
-
-### Run pure-Swift tests & BalanceBot (macOS or Linux, Swift 6.0+)
+## Local Development
 
 ```bash
-swift test
-swift run BalanceBot --content content --policy active --seed 42 --ticks 3600
+cd web
+npm install
+npm run dev       # Start local dev server
+npm test          # Run Vitest unit & determinism tests
+npm run build     # Typecheck + production bundle
 ```
 
-### Generate & open the iOS Xcode project (macOS)
-
-```bash
-brew install xcodegen swiftlint
-xcodegen generate
-swiftlint lint --strict
-open Tollworks.xcodeproj
-```
+*(Note: The original M0/M1 native Swift/SpriteKit prototype is archived in git history at commit `938a2c0`.)*
