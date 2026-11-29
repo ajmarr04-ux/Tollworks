@@ -25,10 +25,25 @@
         <canvas id="wave-canvas" class="stage-canvas wave-canvas"></canvas>
         <canvas id="cavern-canvas" class="stage-canvas cavern-canvas"></canvas>
 
+        <div id="hum-bar-track" class="hum-bar-track hidden" aria-label="Cavern Hum">
+          <div id="hum-bar-fill" class="hum-bar-fill"></div>
+          <span id="hum-label" class="hum-label"></span>
+        </div>
+
         <header id="top-hud" class="top-hud">
           <div id="currency-chip" class="currency-chip hidden" aria-live="polite">
-            <span class="quartz-dot" aria-hidden="true"></span>
-            <span id="quartz-value" class="currency-value">0</span>
+            <span class="curr-item">
+              <span class="curr-dot quartz" aria-hidden="true"></span>
+              <span id="quartz-value" class="currency-value">0</span>
+            </span>
+            <span id="amber-item" class="curr-item hidden">
+              <span class="curr-dot amber" aria-hidden="true"></span>
+              <span id="amber-value" class="currency-value">0</span>
+            </span>
+            <span id="cobalt-item" class="curr-item hidden">
+              <span class="curr-dot cobalt" aria-hidden="true"></span>
+              <span id="cobalt-value" class="currency-value">0</span>
+            </span>
             <span id="mite-badge" class="mite-badge hidden"></span>
           </div>
 
@@ -70,8 +85,16 @@
         <div class="caption-stack">
           <p id="caption-banner" class="caption-banner">Best with sound &middot; Tap the bell</p>
           <p id="slice-complete-badge" class="slice-complete-badge hidden">
-            Seal 1 broken &middot; Chamber 2 arrives in M3
+            Seal 3 broken &middot; Chamber 4 arrives in M4
           </p>
+        </div>
+
+        <div id="pylon-popover" class="pylon-popover hidden" role="dialog" aria-label="Configure Pylon">
+          <div class="pylon-popover-header">
+            <span id="pylon-popover-title" class="pylon-popover-title">Pylon #1</span>
+            <button id="btn-close-pylon-popover" class="icon-btn small" type="button" aria-label="Close">&times;</button>
+          </div>
+          <div id="pylon-popover-body" class="pylon-popover-body"></div>
         </div>
 
         <section id="structure-sheet" class="structure-sheet hidden" aria-label="Structure upgrades">
@@ -84,6 +107,7 @@
             </div>
             <button id="btn-close-sheet" class="icon-btn small" type="button" aria-label="Close panel">&times;</button>
           </div>
+          <div id="sheet-controls" class="sheet-controls hidden"></div>
           <div id="sheet-cards" class="sheet-cards"></div>
         </section>
       </section>

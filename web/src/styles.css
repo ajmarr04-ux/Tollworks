@@ -577,3 +577,191 @@ body {
   border-color: rgba(224, 108, 117, 0.5);
   color: var(--danger);
 }
+
+/* M3: Hum meter, multi-currency chips, scrollable dock, sheet controls & Pylon popover */
+.hum-bar-track {
+  position: absolute;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  height: 6px;
+  background: rgba(14, 17, 22, 0.72);
+  z-index: 20;
+  pointer-events: none;
+}
+
+.hum-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #edeff5 0%, #f2a93b 65%, #3e6bf2 100%);
+  transition: width 0.12s linear;
+}
+
+.hum-bar-track.crescendo .hum-bar-fill {
+  background: #f2a93b;
+  box-shadow: 0 0 12px rgba(242, 169, 59, 0.95);
+}
+
+.hum-label {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--amber);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+
+.curr-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.curr-item + .curr-item {
+  margin-left: 8px;
+}
+
+.curr-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.curr-dot.quartz {
+  background: #edeff5;
+}
+
+.curr-dot.amber {
+  background: #f2a93b;
+}
+
+.curr-dot.cobalt {
+  background: #3e6bf2;
+}
+
+.dock-strip {
+  overflow-x: auto;
+  justify-content: flex-start;
+  scrollbar-width: none;
+}
+
+.dock-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.dock-btn {
+  flex: 1 0 64px;
+  min-width: 62px;
+}
+
+.sheet-controls {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(10, 13, 18, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ctrl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--quartz);
+}
+
+.ctrl-btn-group {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ctrl-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--card-bg);
+  color: var(--quartz);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ctrl-pill.active {
+  border-color: var(--amber);
+  background: rgba(242, 169, 59, 0.18);
+  color: #fff;
+}
+
+.ctrl-slider {
+  flex: 1;
+  accent-color: var(--amber);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.stat-tile {
+  background: var(--card-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.7rem;
+}
+
+.stat-tile-label {
+  color: var(--muted);
+}
+
+.stat-tile-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pylon-popover {
+  position: absolute;
+  left: 50%;
+  top: 74px;
+  transform: translateX(-50%);
+  width: min(300px, calc(100% - 28px));
+  background: rgba(18, 23, 32, 0.96);
+  border: 1px solid rgba(62, 107, 242, 0.55);
+  border-radius: 12px;
+  padding: 10px 12px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+.pylon-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pylon-popover-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #edeff5;
+}
+
+.pylon-popover-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

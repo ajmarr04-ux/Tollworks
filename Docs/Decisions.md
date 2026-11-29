@@ -64,3 +64,18 @@ Per Spec Section 13 ("If a spec rule is ambiguous, choose the simplest reading, 
 - **Context:** Chamber 1 ends at Seal 1 (`sealHP = 2000`, 5 crack stages, `sealStageDropRatio = 0.04`). M1 saves (`schemaVersion: 1`) did not include Seal 1 or `sealStages`.
 - **Decision:** Place Seal 1 at `(195, 665)` (radius `60 u`, `socketID = 1000`), bump `GameState.schemaVersion` to `2` with `sealStages: Record<number, number>`, and migrate `v1 → v2` saves automatically in `SaveManager` by seeding Seal 1 if absent. Breaking Seal 1 Stage 5 unlocks `discovery.seal1_broken`, sets `unlockedChambers = 2`, opens a warm Amber aperture glow at the ceiling, and keeps Chamber 1 playable until Chamber 2 & camera panning arrive in M3.
 
+
+## D-012: Chamber Boundary Aperture Attenuation (`τ`) and Pylon Aperture Bypass
+- **Date:** 2026-11-29
+- **Context:** Spec Section 3 states that crossing a seal boundary into another chamber multiplies wave amplitude by `τ = 0.45`, and Spec Section 5.7 states that a Pylon placed in an aperture re-emits on both sides without paying `τ`.
+- **Decision:** Model `transmissionFactor(originChamber, targetChamber, unlockedChambers, tau, bypassBoundary)` cleanly per boundary crossed (`0` if target chamber is locked, `τ` per boundary crossed). A Pylon positioned within the central `120 u` aperture band (`|x - 195| <= 60`, `|y - b * 700| <= 36`) sets `apertureBypassBoundary = b` on waves it emits so crossing boundary `b` does not pay `τ`.
+
+## D-013: Prism Wall Slot Switching & Phase Lock Currency Switch
+- **Date:** 2026-11-29
+- **Context:** Spec Section 5.4 defines `Prism Wall` (max 2: 3k Co then 30k Co, toggle per wall) and Spec Section 5.5 defines `Phase Lock` (max 7: 2k Am × 3ⁿ, Co from level 4).
+- **Decision:** Model `polish.prism_wall` with `wall.prism_slots` (`+1/level`, base `0`) and a `togglePrismWall(side)` command (at level 1, toggling the opposite wall swaps the active slot; at level 2, both walls can be active simultaneously). Extend `UpgradeDef.cost` with optional `switchAtLevel` and `switchCurrency` (`upgradeCurrencyForLevel`) so `tuning.phase_lock` switches from Amber to Cobalt at level 4 without custom code.
+
+## D-014: Schema v3 Migration for M3 Chambers 2–3 State
+- **Date:** 2026-11-29
+- **Context:** M3 adds Tuning Hall retune settling (`retuneDullRemaining`), Crescendo timers, `prismWalls`, `ledgePiles`, `miteRoleTargets`, `pylons`, `MiteState.y/targetLedgeID`, and `StrikerState.offbeatOffset`.
+- **Decision:** Bump `CURRENT_SCHEMA_VERSION` to `3` and migrate `v1 → v2 → v3` automatically in `SaveManager.migrateGameState`. `Simulation` constructor calls `ensureUnlockedChamberCrystals` so migrated v2 saves with Seal 1 already broken immediately seed Chamber 2 sockets and Seal 2.

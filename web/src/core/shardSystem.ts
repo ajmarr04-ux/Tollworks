@@ -2,6 +2,7 @@ import type { SplitMix64 } from './rng';
 import type { StatSheet } from './statSheet';
 import type {
   ConstantsDef,
+  ContentDB,
   FloorBin,
   FloorHeightmap,
   GameEvent,
@@ -55,6 +56,39 @@ export function computePileDampening(
   }
   const k = Math.max(stats.value('pile.dampening_k'), 1e-6);
   return 1 / (1 + pileValue / k);
+}
+
+export interface LedgeGeometry {
+  id: number;
+  chamberIndex: number;
+  side: 'left' | 'right';
+  y: number;
+  xMin: number;
+  xMax: number;
+  width: number;
+}
+
+export function getUnlockedLedges(state: GameState, content: ContentDB): LedgeGeometry[] {
+  const worldW = content.constants.world.width;
+  const result: LedgeGeometry[] = [];
+  for (const chamber of content.chambers) {
+    if (chamber.index > state.unlockedChambers) continue;
+    for (let i = 0; i < chamber.ledges.length; i++) {
+      const l = chamber.ledges[i];
+      const xMin = l.side === 'left' ? 0 : worldW - l.width;
+      const xMax = l.side === 'left' ? l.width : worldW;
+      result.push({
+        id: chamber.index * 10 + i,
+        chamberIndex: chamber.index,
+        side: l.side,
+        y: l.y,
+        xMin,
+        xMax,
+        width: l.width
+      });
+    }
+  }
+  return result;
 }
 
 export class ShardSystem {
@@ -119,11 +153,12 @@ export class ShardSystem {
   step(
     state: GameState,
     stats: StatSheet,
-    constants: ConstantsDef,
+    content: ContentDB,
     activeWaves: readonly Wave[],
     dt: number,
     events: GameEvent[]
   ): void {
+    const constants = content.constants;
     this.applyWaveTremor(state, stats, constants, activeWaves, dt);
 
     const gravity = constants.shards.gravity;
@@ -132,9 +167,11 @@ export class ShardSystem {
     const settleThreshold = constants.shards.settleSpeedThreshold;
     const worldW = constants.world.width;
     const dragFactor = Math.max(0, 1 - drag * dt);
+    const ledges = getUnlockedLedges(state, content);
 
     const remaining: ShardParticle[] = [];
     for (const s of this.shards) {
+      const prevY = s.position.y;
       s.velocity.y -= gravity * dt;
       s.velocity.x *= dragFactor;
       s.velocity.y *= dragFactor;
@@ -149,6 +186,31 @@ export class ShardSystem {
         s.position.x = worldW - 4;
         s.velocity.x = -Math.abs(s.velocity.x) * restitution;
       }
+
+      // Check downward collision with any unlocked chamber ledge (Spec Section 4)
+      let settledOnLedge = false;
+      if (s.velocity.y <= 0 && ledges.length > 0) {
+        for (const ledge of ledges) {
+          if (
+            s.position.x >= ledge.xMin &&
+            s.position.x <= ledge.xMax &&
+            prevY >= ledge.y - 1 &&
+            s.position.y <= ledge.y
+          ) {
+            s.position.y = ledge.y;
+            const speed = Math.hypot(s.velocity.x, s.velocity.y);
+            if (speed < settleThreshold) {
+              this.addValueToLedge(state, ledge.id, s.pitch, s.value);
+              settledOnLedge = true;
+            } else {
+              s.velocity.y = Math.abs(s.velocity.y) * restitution;
+              s.velocity.x *= 0.72;
+            }
+            break;
+          }
+        }
+      }
+      if (settledOnLedge) continue;
 
       const binIdx = this.binIndexForX(s.position.x, state.floorHeightmap);
       const floorY = Math.min(
@@ -173,6 +235,16 @@ export class ShardSystem {
 
     this.applySpillAndRepose(state.floorHeightmap, constants);
     this.bankChutes(state, constants, events);
+  }
+
+  private addValueToLedge(state: GameState, ledgeID: number, pitch: Pitch, amount: number): void {
+    if (amount <= 0) return;
+    let bin = state.ledgePiles[ledgeID];
+    if (!bin) {
+      bin = { values: {} };
+      state.ledgePiles[ledgeID] = bin;
+    }
+    bin.values[pitch] = (bin.values[pitch] ?? 0) + amount;
   }
 
   /**

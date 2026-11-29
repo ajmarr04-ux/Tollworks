@@ -94,6 +94,30 @@ export class StatSheet {
     if (symp !== undefined) {
       base.set('wave.sympathy_ratio', Math.min(symp, 0.6));
     }
+    const maxGen = base.get('wave.max_generation');
+    if (maxGen !== undefined) {
+      base.set('wave.max_generation', Math.min(maxGen, 6));
+    }
+    const win = base.get('interference.window');
+    if (win !== undefined) {
+      base.set('interference.window', Math.min(win, 0.21));
+    }
+    const gamma = base.get('interference.gamma');
+    if (gamma !== undefined) {
+      base.set('interference.gamma', Math.min(gamma, 2.0));
+    }
+    const crescCD = base.get('hum.crescendo_cooldown');
+    if (crescCD !== undefined) {
+      base.set('hum.crescendo_cooldown', Math.max(crescCD, c.hum.minCrescendoCooldown));
+    }
+    const pylonGain = base.get('pylon.gain');
+    if (pylonGain !== undefined) {
+      base.set('pylon.gain', Math.min(pylonGain, c.pylons.maxGain));
+    }
+    const pylonHops = base.get('pylon.max_hops');
+    if (pylonHops !== undefined) {
+      base.set('pylon.max_hops', Math.min(pylonHops, 5));
+    }
 
     this.values = base;
     this.unlocks = flags;
@@ -130,14 +154,22 @@ export class StatSheet {
       ['mite.speed', c.mites.baseSpeed],
       ['mite.carry', c.mites.baseCarry],
       ['mite.stun_threshold', c.mites.baseStunThreshold],
+      ['mite.hum_per_carrier', 0],
       ['striker.interval', c.striker.baseInterval],
       ['striker.true_strike_window', c.striker.trueStrikeWindow],
       ['striker.true_strike_multiplier', c.striker.baseTrueStrikeMultiplier],
       ['wall.reflectivity', c.waves.wallReflectivity],
+      ['wall.prism_slots', 0],
       ['resonance.delta1', r[1] ?? 0.35],
       ['resonance.delta2', r[2] ?? 0.12],
       ['interference.window', c.waves.interferenceWindow],
-      ['interference.gamma', c.waves.interferenceExponent]
+      ['interference.gamma', c.waves.interferenceExponent],
+      ['hum.max_yield_bonus', c.hum.baseMaxYieldBonus],
+      ['hum.crescendo_duration', c.hum.crescendoDuration],
+      ['hum.crescendo_cooldown', c.hum.crescendoCooldown],
+      ['pylon.count', 0],
+      ['pylon.gain', c.pylons.baseGain],
+      ['pylon.max_hops', c.waves.maxPylonHops]
     ]);
   }
 }

@@ -1,8 +1,15 @@
+import { shardYieldMultiplier } from './humSystem';
+import type { StatSheet } from './statSheet';
 import { unlockDiscovery } from './strikerSystem';
 import type { ContentDB, CrystalState, GameEvent, GameState, Pitch, Vec2 } from './types';
 import type { StrainApplication } from './waveSystem';
 
 export const SEAL_1_SOCKET_ID = 1000;
+export const MAX_IMPLEMENTED_CHAMBER = 3;
+
+export function sealSocketID(chamberIndex: number): number {
+  return chamberIndex * 1000;
+}
 
 export interface ShardDrop {
   position: Vec2;
@@ -20,16 +27,16 @@ export interface StrainOutcome {
   };
 }
 
-export function createSeal1Crystal(content: ContentDB): CrystalState {
-  const chamber1 = content.chambers.find((c) => c.index === 1);
-  const sealHP = chamber1?.sealHP ?? 2000;
-  const pitch = chamber1?.pitch ?? 'quartz';
+export function createSealCrystal(chamberIndex: number, content: ContentDB): CrystalState {
+  const chamber = content.chambers.find((c) => c.index === chamberIndex);
+  const sealHP = chamber?.sealHP ?? 2000;
+  const pitch = chamber?.pitch ?? 'quartz';
   return {
-    socketID: SEAL_1_SOCKET_ID,
-    chamberIndex: 1,
+    socketID: sealSocketID(chamberIndex),
+    chamberIndex,
     position: {
       x: content.constants.world.bellX,
-      y: content.constants.world.chamberHeight - 35
+      y: chamberIndex * content.constants.world.chamberHeight - 35
     },
     pitch,
     kind: 'seal',
@@ -41,41 +48,84 @@ export function createSeal1Crystal(content: ContentDB): CrystalState {
   };
 }
 
-export function seedChamber1Crystals(content: ContentDB): CrystalState[] {
-  const chamber1 = content.chambers.find((c) => c.index === 1);
-  if (!chamber1) return [];
-  const crystals: CrystalState[] = chamber1.sockets.map((socket) => ({
+export function createSeal1Crystal(content: ContentDB): CrystalState {
+  return createSealCrystal(1, content);
+}
+
+export function seedChamberCrystals(chamberIndex: number, content: ContentDB): CrystalState[] {
+  const chamber = content.chambers.find((c) => c.index === chamberIndex);
+  if (!chamber) return [];
+  const crystals: CrystalState[] = chamber.sockets.map((socket) => ({
     socketID: socket.id,
-    chamberIndex: chamber1.index,
+    chamberIndex: chamber.index,
     position: { x: socket.x, y: socket.y },
     pitch: socket.pitch,
     kind: socket.kind,
-    hp: chamber1.plainCrystalHP,
-    maxHP: chamber1.plainCrystalHP,
-    yieldAmount: chamber1.plainShardYield,
+    hp: chamber.plainCrystalHP,
+    maxHP: chamber.plainCrystalHP,
+    yieldAmount: chamber.plainShardYield,
     regrowTimer: 0,
     isAlive: true
   }));
-  crystals.push(createSeal1Crystal(content));
+  crystals.push(createSealCrystal(chamberIndex, content));
   return crystals;
 }
 
-export function ensureSeal1Crystal(state: GameState, content: ContentDB): void {
-  const hasSeal1 = state.crystals.some((c) => c.kind === 'seal' && c.chamberIndex === 1);
-  if (!hasSeal1) {
-    const seal = createSeal1Crystal(content);
-    const stage = state.sealStages[1] ?? 0;
-    if (stage >= 5) {
-      seal.hp = 0;
-      seal.isAlive = false;
+export function seedChamber1Crystals(content: ContentDB): CrystalState[] {
+  return seedChamberCrystals(1, content);
+}
+
+/**
+ * Ensures all sockets and Seal geodes exist for every unlocked chamber up to MAX_IMPLEMENTED_CHAMBER.
+ */
+export function ensureUnlockedChamberCrystals(state: GameState, content: ContentDB): void {
+  const maxChamber = Math.min(Math.max(state.unlockedChambers, 1), MAX_IMPLEMENTED_CHAMBER);
+  const existingIDs = new Set(state.crystals.map((c) => c.socketID));
+
+  for (let ch = 1; ch <= maxChamber; ch++) {
+    const chamber = content.chambers.find((c) => c.index === ch);
+    if (!chamber) continue;
+
+    for (const socket of chamber.sockets) {
+      if (!existingIDs.has(socket.id)) {
+        state.crystals.push({
+          socketID: socket.id,
+          chamberIndex: chamber.index,
+          position: { x: socket.x, y: socket.y },
+          pitch: socket.pitch,
+          kind: socket.kind,
+          hp: chamber.plainCrystalHP,
+          maxHP: chamber.plainCrystalHP,
+          yieldAmount: chamber.plainShardYield,
+          regrowTimer: 0,
+          isAlive: true
+        });
+        existingIDs.add(socket.id);
+      }
     }
-    state.crystals.push(seal);
+
+    const sID = sealSocketID(ch);
+    if (!existingIDs.has(sID)) {
+      const seal = createSealCrystal(ch, content);
+      const stage = state.sealStages[ch] ?? 0;
+      if (stage >= 5) {
+        seal.hp = 0;
+        seal.isAlive = false;
+      }
+      state.crystals.push(seal);
+      existingIDs.add(sID);
+    }
   }
+}
+
+export function ensureSeal1Crystal(state: GameState, content: ContentDB): void {
+  ensureUnlockedChamberCrystals(state, content);
 }
 
 export function applyCrystalStrain(
   hit: StrainApplication,
   state: GameState,
+  stats: StatSheet,
   content: ContentDB,
   events: GameEvent[]
 ): StrainOutcome {
@@ -135,11 +185,18 @@ export function applyCrystalStrain(
       if (crystal.chamberIndex === 1 && stage === 1) {
         unlockDiscovery('discovery.polishing_rig', state, events);
       }
-      if (crystal.chamberIndex === 1 && stage >= totalStages) {
+
+      if (stage >= totalStages) {
         crystal.isAlive = false;
         crystal.hp = 0;
-        state.unlockedChambers = Math.max(state.unlockedChambers, 2);
-        unlockDiscovery('discovery.seal1_broken', state, events);
+        const nextChamber = crystal.chamberIndex + 1;
+        state.unlockedChambers = Math.max(state.unlockedChambers, nextChamber);
+        if (crystal.chamberIndex === 1) {
+          unlockDiscovery('discovery.seal1_broken', state, events);
+        } else if (crystal.chamberIndex === 2) {
+          unlockDiscovery('discovery.seal2_broken', state, events);
+        }
+        ensureUnlockedChamberCrystals(state, content);
       }
     }
     return outcome;
@@ -149,11 +206,15 @@ export function applyCrystalStrain(
     crystal.isAlive = false;
     crystal.hp = 0;
     crystal.regrowTimer = content.constants.crystals.socketRegrowTime;
+
+    const humYieldMult = shardYieldMultiplier(state, stats);
+    const totalYield = crystal.yieldAmount * humYieldMult;
+
     events.push({
       type: 'crystalFractured',
       crystalID: crystal.socketID,
       pitch: crystal.pitch,
-      yieldAmount: crystal.yieldAmount,
+      yieldAmount: totalYield,
       k: hit.k
     });
 
@@ -164,7 +225,7 @@ export function applyCrystalStrain(
     outcome.shardDrops.push({
       position: { x: crystal.position.x, y: crystal.position.y },
       pitch: crystal.pitch,
-      amount: crystal.yieldAmount
+      amount: totalYield
     });
 
     if (archetype?.emitsSympathy) {

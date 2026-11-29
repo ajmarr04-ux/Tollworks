@@ -4,11 +4,12 @@ import type {
   GameEvent,
   GameState,
   Pitch,
+  PrismWallsState,
   SourceKind,
   Vec2,
   Wave
 } from './types';
-import { pitchIndex, waveAmplitude, waveRadius } from './types';
+import { PITCH_ORDER, pitchIndex, waveAmplitude, waveRadius } from './types';
 
 export interface StrainApplication {
   crystalID: number;
@@ -17,10 +18,25 @@ export interface StrainApplication {
   maxGeneration: number;
 }
 
+export interface MirrorEmission {
+  crystalID: number;
+  position: Vec2;
+  a0: number;
+  pitch: Pitch;
+  hops: number;
+  generation: number;
+}
+
+export interface WaveStepResult {
+  applications: StrainApplication[];
+  mirrorEmissions: MirrorEmission[];
+}
+
 export interface WaveImage {
   imageIndex: number;
   origin: Vec2;
   ampMultiplier: number;
+  pitch: Pitch;
 }
 
 interface BufferedHit {
@@ -34,41 +50,97 @@ interface HitWindow {
   hits: BufferedHit[];
 }
 
+/** 1-indexed chamber containing world Y coordinate. */
+export function chamberIndexForY(y: number, chamberHeight: number): number {
+  if (y < 0) return 1;
+  return Math.floor(y / chamberHeight) + 1;
+}
+
 /**
- * Computes direct + method-of-images reflected wave origins for a wave (Spec Section 3).
+ * Computes aperture transmission factor between origin and target chambers (Spec Section 3 & 5.7).
+ * Returns 0 if the target chamber is still sealed, or tau^(boundaries crossed) otherwise.
+ * A wave emitted from a Pylon in `bypassBoundary` waives tau for that specific boundary.
+ */
+export function transmissionFactor(
+  originChamber: number,
+  targetChamber: number,
+  unlockedChambers: number,
+  tau: number,
+  bypassBoundary?: number
+): number {
+  if (targetChamber > unlockedChambers) return 0;
+  if (originChamber === targetChamber) return 1.0;
+
+  const low = Math.min(originChamber, targetChamber);
+  const high = Math.max(originChamber, targetChamber);
+  let factor = 1.0;
+  for (let b = low; b < high; b++) {
+    if (b >= unlockedChambers) return 0;
+    if (bypassBoundary === b) continue;
+    factor *= tau;
+  }
+  return factor;
+}
+
+function shiftPitch(pitch: Pitch, delta: number, maxPitchIdx: number): Pitch {
+  if (delta === 0) return pitch;
+  const idx = pitchIndex(pitch);
+  const clamped = Math.min(Math.max(idx + delta, 0), Math.min(maxPitchIdx, PITCH_ORDER.length - 1));
+  return PITCH_ORDER[clamped] ?? pitch;
+}
+
+/**
+ * Computes direct + method-of-images reflected wave origins for a wave (Spec Section 3 & 5.4).
  * Side walls sit at x = 0 and x = worldWidth (390 u).
+ * Prism Wall toggles shift pitch +1 on reflections from the corresponding wall.
  */
 export function expandWaveImages(
   wave: Wave,
   worldWidth: number,
-  reflectivity: number
+  reflectivity: number,
+  prismWalls?: PrismWallsState,
+  maxPitchIdx = PITCH_ORDER.length - 1
 ): WaveImage[] {
   const images: WaveImage[] = [
-    { imageIndex: 0, origin: wave.origin, ampMultiplier: 1.0 }
+    { imageIndex: 0, origin: wave.origin, ampMultiplier: 1.0, pitch: wave.pitch }
   ];
   if (wave.reflectionOrder >= 1 && reflectivity > 1e-6) {
     const twoW = 2 * worldWidth;
+    const leftPitch = prismWalls?.left ? shiftPitch(wave.pitch, 1, maxPitchIdx) : wave.pitch;
+    const rightPitch = prismWalls?.right ? shiftPitch(wave.pitch, 1, maxPitchIdx) : wave.pitch;
+
     images.push(
-      { imageIndex: 1, origin: { x: -wave.origin.x, y: wave.origin.y }, ampMultiplier: reflectivity },
+      {
+        imageIndex: 1,
+        origin: { x: -wave.origin.x, y: wave.origin.y },
+        ampMultiplier: reflectivity,
+        pitch: leftPitch
+      },
       {
         imageIndex: 2,
         origin: { x: twoW - wave.origin.x, y: wave.origin.y },
-        ampMultiplier: reflectivity
+        ampMultiplier: reflectivity,
+        pitch: rightPitch
       }
     );
     if (wave.reflectionOrder >= 2) {
       const refl2 = reflectivity * reflectivity;
       if (refl2 > 1e-6) {
+        const leftRightShift = (prismWalls?.left ? 1 : 0) + (prismWalls?.right ? 1 : 0);
+        const order2Pitch =
+          leftRightShift > 0 ? shiftPitch(wave.pitch, leftRightShift, maxPitchIdx) : wave.pitch;
         images.push(
           {
             imageIndex: 3,
             origin: { x: wave.origin.x - twoW, y: wave.origin.y },
-            ampMultiplier: refl2
+            ampMultiplier: refl2,
+            pitch: order2Pitch
           },
           {
             imageIndex: 4,
             origin: { x: wave.origin.x + twoW, y: wave.origin.y },
-            ampMultiplier: refl2
+            ampMultiplier: refl2,
+            pitch: order2Pitch
           }
         );
       }
@@ -108,10 +180,19 @@ export class WaveSystem {
     events: GameEvent[],
     dt: number,
     generation = 0,
-    hops = 0
+    hops = 0,
+    apertureBypassBoundary?: number
   ): Wave | null {
-    const maxA0 = stats.value('bell.great.a0') * content.constants.waves.maxAmplitudeMultiplierOfBell;
-    const clampedA0 = Math.min(Math.max(rawA0, 0), maxA0);
+    const inCrescendo = state.crescendoRemaining > 0;
+    const crescAmpMult = inCrescendo ? content.constants.hum.crescendoAmplitudeMultiplier : 1.0;
+    const crescDecayMult = inCrescendo ? content.constants.hum.crescendoDecayMultiplier : 1.0;
+
+    // During Crescendo, allow the per-wave clamp to scale with the Crescendo boost
+    const maxA0 =
+      stats.value('bell.great.a0') *
+      content.constants.waves.maxAmplitudeMultiplierOfBell *
+      crescAmpMult;
+    const clampedA0 = Math.min(Math.max(rawA0 * crescAmpMult, 0), maxA0);
     if (!Number.isFinite(clampedA0) || clampedA0 < content.constants.waves.expireMinAmplitude) {
       return null;
     }
@@ -131,13 +212,14 @@ export class WaveSystem {
       origin: { x: origin.x, y: origin.y },
       birthTick: state.tick,
       a0: clampedA0,
-      decay: stats.value('wave.decay'),
+      decay: stats.value('wave.decay') * crescDecayMult,
       speed,
       pitch,
       generation,
       hops,
       sourceKind,
-      reflectionOrder
+      reflectionOrder,
+      apertureBypassBoundary
     };
     state.nextWaveID += 1;
 
@@ -166,11 +248,22 @@ export class WaveSystem {
     stats: StatSheet,
     content: ContentDB,
     dt: number
-  ): StrainApplication[] {
+  ): WaveStepResult {
     const tick = state.tick;
     const windowDuration = stats.value('interference.window');
     const worldWidth = content.constants.world.width;
+    const chamberH = content.constants.world.chamberHeight;
+    const tau = content.constants.waves.apertureTransmission;
     const reflectivity = stats.value('wall.reflectivity');
+    const maxHops = Math.floor(stats.value('pylon.max_hops'));
+    const maxUnlockedPitchIdx = Math.max(
+      0,
+      Math.min(state.unlockedChambers - 1, PITCH_ORDER.length - 1)
+    );
+    const mirrorArchetype = content.crystals.archetypes.find((a) => a.kind === 'mirror');
+    const mirrorReemitMult = mirrorArchetype?.mirrorReemitMultiplier ?? 0.8;
+
+    const mirrorEmissions: MirrorEmission[] = [];
 
     for (const wave of this.waves) {
       const prevAge = Math.max(0, (tick - wave.birthTick) * dt);
@@ -178,24 +271,70 @@ export class WaveSystem {
       const rPrev = waveRadius(wave, prevAge);
       const rNow = waveRadius(wave, nextAge);
       const ampNow = waveAmplitude(wave, nextAge);
-      const images = expandWaveImages(wave, worldWidth, reflectivity);
+      const images = expandWaveImages(
+        wave,
+        worldWidth,
+        reflectivity,
+        state.prismWalls,
+        maxUnlockedPitchIdx
+      );
+      const originChamber = chamberIndexForY(wave.origin.y, chamberH);
 
       for (const img of images) {
-        const effAmp = ampNow * img.ampMultiplier;
-        if (effAmp <= 1e-6) continue;
+        const baseEffAmp = ampNow * img.ampMultiplier;
+        if (baseEffAmp <= 1e-6) continue;
 
         for (const crystal of state.crystals) {
           if (!crystal.isAlive) continue;
+          if (crystal.chamberIndex > state.unlockedChambers) continue;
+
           const dx = crystal.position.x - img.origin.x;
           const dy = crystal.position.y - img.origin.y;
-          const dist = Math.hypot(dx, dy);
-          if (!(rPrev < dist && dist <= rNow)) continue;
+          if (Math.abs(dx) > rNow || Math.abs(dy) > rNow) continue;
+          const distSq = dx * dx + dy * dy;
+          if (distSq <= rPrev * rPrev || distSq > rNow * rNow) continue;
+
+          // Prevent a Mirror crystal from immediately re-hitting itself on its own reflection
+          if (wave.sourceKind === 'mirror' && distSq < 16 && nextAge < 0.05) continue;
 
           const tripleKey = `${wave.id}:${img.imageIndex}:${crystal.socketID}`;
           if (this.hitTriples.has(tripleKey)) continue;
           this.hitTriples.add(tripleKey);
 
-          const res = WaveSystem.resonance(wave.pitch, crystal.pitch, stats, content);
+          const trans = transmissionFactor(
+            originChamber,
+            crystal.chamberIndex,
+            state.unlockedChambers,
+            tau,
+            wave.apertureBypassBoundary
+          );
+          if (trans <= 0) continue;
+
+          const effAmp = baseEffAmp * trans;
+          if (effAmp <= 1e-6) continue;
+
+          // Mirror crystal (Spec Section 4): immediately re-emits at 0.8x keeping incoming pitch, hops + 1;
+          // only Cobalt waves deal strain (50% via archetype.strainMultiplier).
+          if (crystal.kind === 'mirror') {
+            if (wave.hops < maxHops) {
+              const reemitA0 = effAmp * mirrorReemitMult;
+              if (reemitA0 >= content.constants.waves.expireMinAmplitude) {
+                mirrorEmissions.push({
+                  crystalID: crystal.socketID,
+                  position: { x: crystal.position.x, y: crystal.position.y },
+                  a0: reemitA0,
+                  pitch: img.pitch,
+                  hops: wave.hops + 1,
+                  generation: wave.generation
+                });
+              }
+            }
+            if (img.pitch !== 'cobalt') {
+              continue;
+            }
+          }
+
+          const res = WaveSystem.resonance(img.pitch, crystal.pitch, stats, content);
           const weightedAmp = effAmp * res;
           const waveKey = `${wave.id}:${img.imageIndex}`;
 
@@ -210,7 +349,9 @@ export class WaveSystem {
     }
 
     const applications: StrainApplication[] = [];
-    const gamma = stats.value('interference.gamma');
+    const gamma =
+      stats.value('interference.gamma') +
+      (state.crescendoRemaining > 0 ? content.constants.hum.crescendoGammaBonus : 0);
 
     const sortedIDs = [...this.hitBuffers.keys()].sort((a, b) => a - b);
     for (const crystalID of sortedIDs) {
@@ -234,7 +375,7 @@ export class WaveSystem {
       }
     }
 
-    return applications;
+    return { applications, mirrorEmissions };
   }
 
   expireWaves(nextTick: number, content: ContentDB, dt: number): void {

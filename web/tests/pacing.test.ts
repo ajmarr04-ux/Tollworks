@@ -117,4 +117,83 @@ describe('M2 Vertical Slice Pacing Bot (Spec Section 14 Gate)', () => {
     expect(seal1BrokenSec!).toBeGreaterThanOrEqual(180);
     expect(seal1BrokenSec!).toBeLessThanOrEqual(1200);
   }, 30_000);
+
+  it('M3 Gate (Spec Section 14): active player enters Chamber 2 and triggers a Crescendo within 45 min', () => {
+    const sim = new Simulation(content, createInitialGameState(content, 2026n));
+    const maxSeconds = 45 * 60;
+    const maxTicks = maxSeconds * 60;
+
+    let seal1Sec: number | null = null;
+    let firstCrescendoSec: number | null = null;
+    let retunedAmber = false;
+    let climbersAssigned = false;
+
+    for (let tick = 0; tick < maxTicks; tick++) {
+      const cmds: PlayerCommand[] = [];
+      const state = sim.snapshot;
+      const strikerBuilt = sim.stats.isUnlocked('feature.striker');
+
+      if (!strikerBuilt) {
+        if (tick % 30 === 0) cmds.push({ type: 'strike', bellID: 0 });
+      } else if (
+        !state.striker.beatConsumed &&
+        state.striker.beatTimer > 0 &&
+        state.striker.beatTimer <= 0.05
+      ) {
+        // Active player hits True Strikes on beats
+        cmds.push({ type: 'strike', bellID: 0 });
+      }
+
+      if (state.unlockedChambers >= 2 && !retunedAmber) {
+        retunedAmber = true;
+        cmds.push({ type: 'retune', bellID: 0, pitch: 'amber' });
+      }
+
+      if (sim.stats.isUnlocked('feature.climber_role') && !climbersAssigned && state.mites.length >= 4) {
+        climbersAssigned = true;
+        cmds.push({
+          type: 'setRoles',
+          carrier: state.mites.length - 2,
+          climber: 2,
+          scraper: 0
+        });
+      }
+
+      if (tick % 120 === 0) {
+        // Buy cheapest affordable Quartz or Amber upgrade
+        let bestID: string | null = null;
+        let bestCost = Infinity;
+        for (const def of content.upgrades) {
+          if (def.cost.currency !== 'quartz' && def.cost.currency !== 'amber') continue;
+          if (def.unlock && !state.unlockedDiscoveries.includes(def.unlock)) continue;
+          const lvl = state.upgradeLevels[def.id] ?? 0;
+          if (lvl >= def.max) continue;
+          const cost = upgradeCostForLevel(def, lvl);
+          const balance = state.currencies[def.cost.currency] ?? 0;
+          if (canAfford(cost, balance) && cost < bestCost) {
+            bestCost = cost;
+            bestID = def.id;
+          }
+        }
+        if (bestID) cmds.push({ type: 'buy', upgradeID: bestID, count: 'one' });
+      }
+
+      const events = sim.step(cmds);
+      for (const ev of events) {
+        if (ev.type === 'discovery' && ev.id === 'discovery.seal1_broken' && seal1Sec === null) {
+          seal1Sec = tick / 60;
+        }
+        if (ev.type === 'crescendoStarted' && firstCrescendoSec === null) {
+          firstCrescendoSec = tick / 60;
+        }
+      }
+
+      if (firstCrescendoSec !== null) break;
+    }
+
+    console.info('M3 Pacing Gate (seconds):', { seal1Sec, firstCrescendoSec });
+    expect(seal1Sec).not.toBeNull();
+    expect(firstCrescendoSec).not.toBeNull();
+    expect(firstCrescendoSec!).toBeLessThanOrEqual(45 * 60);
+  }, 45_000);
 });

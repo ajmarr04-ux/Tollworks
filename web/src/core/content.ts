@@ -35,12 +35,17 @@ export interface StructureMeta {
   unlockDiscovery: string;
 }
 
-export const M2_STRUCTURES: readonly StructureMeta[] = [
+export const M3_STRUCTURES: readonly StructureMeta[] = [
   { id: 'great_bell', name: 'Great Bell', shortName: 'Bell', unlockDiscovery: 'discovery.first_strike' },
   { id: 'mite_burrow', name: 'Mite Burrow', shortName: 'Mites', unlockDiscovery: 'discovery.mite_burrow' },
   { id: 'striker_arm', name: 'Striker Arm', shortName: 'Striker', unlockDiscovery: 'discovery.striker_arm' },
-  { id: 'polishing_rig', name: 'Polishing Rig', shortName: 'Polish', unlockDiscovery: 'discovery.polishing_rig' }
+  { id: 'polishing_rig', name: 'Polishing Rig', shortName: 'Polish', unlockDiscovery: 'discovery.polishing_rig' },
+  { id: 'tuning_hall', name: 'Tuning Hall', shortName: 'Tuning', unlockDiscovery: 'discovery.seal1_broken' },
+  { id: 'listening_post', name: 'Listening Post', shortName: 'Listen', unlockDiscovery: 'discovery.seal1_broken' },
+  { id: 'pylon_workshop', name: 'Pylon Workshop', shortName: 'Pylons', unlockDiscovery: 'discovery.seal2_broken' }
 ];
+
+export const M2_STRUCTURES = M3_STRUCTURES.slice(0, 4);
 
 export interface UpgradeDisplayMeta {
   title: string;
@@ -80,6 +85,16 @@ export const UPGRADE_DISPLAY: Record<string, UpgradeDisplayMeta> = {
         ? `Echo ${Math.round(s.value('wave.sympathy_ratio') * 100)}%`
         : 'Locked'
   },
+  'bell.long_memory': {
+    title: 'Long Memory',
+    lockedHint: 'Chains',
+    formatStat: (s) => `Max Gen ${Math.floor(s.value('wave.max_generation'))}`
+  },
+  'bell.resounding_rim': {
+    title: 'Resounding Rim',
+    lockedHint: 'True Strike',
+    formatStat: (s) => `True ×${s.value('striker.true_strike_multiplier').toFixed(1)}`
+  },
   'mite.hatch': {
     title: 'Hatch Mite',
     lockedHint: 'Workers',
@@ -99,6 +114,21 @@ export const UPGRADE_DISPLAY: Record<string, UpgradeDisplayMeta> = {
     title: 'Earmuffs',
     lockedHint: 'Stun',
     formatStat: (s) => `Resist ${Math.round(s.value('mite.stun_threshold'))}`
+  },
+  'mite.climbing_claws': {
+    title: 'Climbing Claws',
+    lockedHint: 'Ledges',
+    formatStat: (s) => (s.isUnlocked('feature.climber_role') ? 'Climbers On' : 'Locked')
+  },
+  'mite.humming_mites': {
+    title: 'Humming Mites',
+    lockedHint: 'Hum',
+    formatStat: (s) => `+${(s.value('mite.hum_per_carrier') * 1000).toFixed(0)}mH/s`
+  },
+  'mite.shard_toss': {
+    title: 'Shard Toss',
+    lockedHint: 'Chutes',
+    formatStat: (s) => (s.isUnlocked('feature.shard_toss') ? '60 u toss' : 'Locked')
   },
   'striker.build': {
     title: 'Build Striker',
@@ -121,6 +151,11 @@ export const UPGRADE_DISPLAY: Record<string, UpgradeDisplayMeta> = {
     lockedHint: 'Idle',
     formatStat: (s) => (s.isUnlocked('feature.striker_tireless') ? '+30% idle' : 'Off')
   },
+  'striker.off_beat': {
+    title: 'Off-beat',
+    lockedHint: 'Syncopate',
+    formatStat: (s) => (s.isUnlocked('feature.striker_offbeat') ? '2nd strike' : 'Off')
+  },
   'polish.walls': {
     title: 'Polish Walls',
     lockedHint: 'Echo',
@@ -128,6 +163,71 @@ export const UPGRADE_DISPLAY: Record<string, UpgradeDisplayMeta> = {
       s.isUnlocked('feature.echo_order1')
         ? `Reflect ${Math.round(s.value('wall.reflectivity') * 100)}%`
         : 'Locked'
+  },
+  'polish.second_echo': {
+    title: 'Second Echo',
+    lockedHint: 'Echo ×2',
+    formatStat: (s) => (s.isUnlocked('feature.echo_order2') ? 'Order-2 On' : 'Locked')
+  },
+  'polish.prism_wall': {
+    title: 'Prism Wall',
+    lockedHint: 'Shift',
+    formatStat: (s) => `${Math.floor(s.value('wall.prism_slots'))} Prism ${Math.floor(s.value('wall.prism_slots')) === 1 ? 'Wall' : 'Walls'}`
+  },
+  'tuning.broad_mouth': {
+    title: 'Broad Mouth',
+    lockedHint: 'Resonance',
+    formatStat: (s) => `R₁ ${Math.round(s.value('resonance.delta1') * 100)}%`
+  },
+  'tuning.wide_window': {
+    title: 'Wide Window',
+    lockedHint: 'Window',
+    formatStat: (s) => `${Math.round(s.value('interference.window') * 1000)} ms`
+  },
+  'tuning.phase_lock': {
+    title: 'Phase Lock',
+    lockedHint: 'Exponent',
+    formatStat: (s) => `γ ${s.value('interference.gamma').toFixed(1)}`
+  },
+  'listening.deeper_hum': {
+    title: 'Deeper Hum',
+    lockedHint: 'Yield',
+    formatStat: (s) => `Max +${Math.round(s.value('hum.max_yield_bonus') * 100)}%`
+  },
+  'listening.sustain': {
+    title: 'Sustain',
+    lockedHint: 'Crescendo',
+    formatStat: (s) => `${Math.round(s.value('hum.crescendo_duration'))}s`
+  },
+  'listening.short_rest': {
+    title: 'Short Rest',
+    lockedHint: 'Cooldown',
+    formatStat: (s) => `${Math.round(s.value('hum.crescendo_cooldown'))}s rest`
+  },
+  'pylon.build': {
+    title: 'Build Pylon',
+    lockedHint: 'Relays',
+    formatStat: (s) => `${Math.floor(s.value('pylon.count'))} Pylons`
+  },
+  'pylon.gain_coil': {
+    title: 'Gain Coil',
+    lockedHint: 'Relay Gain',
+    formatStat: (s) => `Gain ${s.value('pylon.gain').toFixed(2)}×`
+  },
+  'pylon.delay_dial': {
+    title: 'Delay Dial',
+    lockedHint: 'Timing',
+    formatStat: (s) => (s.isUnlocked('feature.pylon_delay_dial') ? '0.05–0.60s' : 'Fixed 0.30s')
+  },
+  'pylon.relay_depth': {
+    title: 'Relay Depth',
+    lockedHint: 'Hops',
+    formatStat: (s) => `Max ${Math.floor(s.value('pylon.max_hops'))} hops`
+  },
+  'pylon.transposer': {
+    title: 'Transposer',
+    lockedHint: 'Pitch',
+    formatStat: (s) => (s.isUnlocked('feature.pylon_transposer') ? 'Pitch Lock' : 'Passthrough')
   }
 };
 
@@ -141,9 +241,16 @@ export const TOUCHES_LABELS: Record<string, string> = {
   chutes: 'Chutes',
   chains: 'Chains',
   great_bell: 'Great Bell',
+  striker: 'Striker',
   interference: 'Interference',
   active_play: 'True Strike',
-  idle: 'Idle'
+  idle: 'Idle',
+  ledges: 'Ledges',
+  tuning: 'Tuning',
+  resonance: 'Resonance',
+  economy: 'Economy',
+  upper_chambers: 'Upper',
+  mirrors: 'Mirrors'
 };
 
 export function loadContentDB(): ContentDB {

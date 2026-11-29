@@ -85,6 +85,7 @@ export interface ConstantsDef {
     baseCarry: number;
     baseStunThreshold: number;
     stunDuration: number;
+    shardTossRange: number;
   };
   crystals: {
     socketRegrowTime: number;
@@ -99,6 +100,10 @@ export interface ConstantsDef {
     tirelessIdleSeconds: number;
     tirelessTempoMultiplier: number;
   };
+  tuning: {
+    retuneDullDuration: number;
+    retuneDullMultiplier: number;
+  };
   hum: {
     thresholdBellMultiplier: number;
     riseRate: number;
@@ -107,9 +112,19 @@ export interface ConstantsDef {
     crescendoHoldTime: number;
     crescendoDuration: number;
     crescendoCooldown: number;
+    minCrescendoCooldown: number;
     crescendoAmplitudeMultiplier: number;
     crescendoDecayMultiplier: number;
     crescendoGammaBonus: number;
+  };
+  pylons: {
+    baseDelay: number;
+    minDelay: number;
+    maxDelay: number;
+    baseGain: number;
+    maxGain: number;
+    radius: number;
+    apertureBandHalfHeight: number;
   };
   offline: {
     capSeconds: number;
@@ -118,6 +133,12 @@ export interface ConstantsDef {
     rollingWindowSeconds: number;
     fallbackRateMultiplier: number;
   };
+}
+
+export interface LedgeDef {
+  side: 'left' | 'right';
+  y: number;
+  width: number;
 }
 
 export interface SocketDef {
@@ -137,6 +158,7 @@ export interface ChamberDef {
   sealRequiredK: number;
   plainCrystalHP: number;
   plainShardYield: number;
+  ledges: LedgeDef[];
   sockets: SocketDef[];
 }
 
@@ -146,6 +168,7 @@ export interface CrystalArchetypeDef {
   minRequiredK: number;
   strainMultiplier: number;
   emitsSympathy: boolean;
+  mirrorReemitMultiplier?: number;
   sealStages?: number;
   sealStageDropRatio?: number;
 }
@@ -170,6 +193,8 @@ export interface UpgradeDef {
     currency: Currency;
     base: number;
     growth: number;
+    switchAtLevel?: number;
+    switchCurrency?: Currency;
   };
   effects: StatEffectDef[];
   touches: string[];
@@ -195,6 +220,17 @@ export function upgradeCostForLevel(def: UpgradeDef, level: number): number {
   return def.cost.base * Math.pow(def.cost.growth, level);
 }
 
+export function upgradeCurrencyForLevel(def: UpgradeDef, level: number): Currency {
+  if (
+    def.cost.switchAtLevel !== undefined &&
+    def.cost.switchCurrency !== undefined &&
+    level >= def.cost.switchAtLevel
+  ) {
+    return def.cost.switchCurrency;
+  }
+  return def.cost.currency;
+}
+
 export interface Wave {
   id: number;
   origin: Vec2;
@@ -207,6 +243,8 @@ export interface Wave {
   hops: number;
   sourceKind: SourceKind;
   reflectionOrder: number;
+  /** Optional boundary index (1 = Chamber 1->2, 2 = Chamber 2->3) where aperture tau is waived. */
+  apertureBypassBoundary?: number;
 }
 
 export function waveRadius(wave: Wave, ageSeconds: number): number {
@@ -247,17 +285,20 @@ export interface ShardParticle {
   value: number;
 }
 
+export type MiteRole = 'carrier' | 'climber' | 'scraper';
 export type MiteActivity = 'seeking' | 'returning' | 'stunned';
 
 export interface MiteState {
   id: number;
   x: number;
-  role: 'carrier';
+  y: number;
+  role: MiteRole;
   state: MiteActivity;
   carriedPitch: Pitch | null;
   carriedAmount: number;
   stunRemaining: number;
   walkPhase: number;
+  targetLedgeID: number | null;
 }
 
 export interface StrikerState {
@@ -265,9 +306,46 @@ export interface StrikerState {
   beatConsumed: boolean;
   timeSinceLastBeat: number;
   timeSinceLastTouch: number;
+  offbeatOffset: number;
+  offbeatFiredThisCycle: boolean;
 }
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export interface PendingPylonEmission {
+  remaining: number;
+  a0: number;
+  pitch: Pitch;
+  hops: number;
+  generation: number;
+}
+
+export interface PylonState {
+  id: number;
+  position: Vec2;
+  delay: number;
+  outputPitch: Pitch | null;
+  refractoryRemaining: number;
+  pendingEmissions: PendingPylonEmission[];
+}
+
+export interface PrismWallsState {
+  left: boolean;
+  right: boolean;
+}
+
+export interface MiteRoleTargets {
+  climber: number;
+  scraper: number;
+}
+
+export interface ListeningStatsSnapshot {
+  shardsPerSecByPitch: Record<Pitch, number>;
+  kHistogram: { k1: number; k2: number; k3: number; k4Plus: number };
+  topCrystals: Array<{ crystalID: number; pitch: Pitch; chamberIndex: number; damage: number }>;
+  waveEnergy: number;
+  energyThreshold: number;
+}
+
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export interface GameState {
   schemaVersion: number;
@@ -278,20 +356,33 @@ export interface GameState {
   upgradeLevels: Record<string, number>;
   unlockedDiscoveries: string[];
   greatBellPitch: Pitch;
+  retuneDullRemaining: number;
   humLevel: number;
+  crescendoHoldTimer: number;
+  crescendoRemaining: number;
+  crescendoCooldownRemaining: number;
+  prismWalls: PrismWallsState;
   nextWaveID: number;
   unlockedChambers: number;
   sealStages: Record<number, number>;
   crystals: CrystalState[];
   floorHeightmap: FloorHeightmap;
+  ledgePiles: Record<number, FloorBin>;
   mites: MiteState[];
+  miteRoleTargets: MiteRoleTargets;
   striker: StrikerState;
+  pylons: PylonState[];
 }
 
 export type PlayerCommand =
   | { type: 'strike'; bellID: number }
   | { type: 'buy'; upgradeID: string; count: BuyCount }
-  | { type: 'retune'; bellID: number; pitch: Pitch };
+  | { type: 'retune'; bellID: number; pitch: Pitch }
+  | { type: 'placePylon'; id: number; at: Vec2 }
+  | { type: 'configurePylon'; id: number; delay?: number; pitch?: Pitch | null }
+  | { type: 'setRoles'; carrier: number; climber: number; scraper: number }
+  | { type: 'setStrikerOffset'; offset: number }
+  | { type: 'togglePrismWall'; side: 'left' | 'right' };
 
 export type GameEvent =
   | { type: 'waveSpawned'; wave: Wave }
@@ -302,6 +393,11 @@ export type GameEvent =
   | { type: 'trueStrike' }
   | { type: 'beat' }
   | { type: 'shardsBanked'; pitch: Pitch; amount: number }
+  | { type: 'humChanged'; level: number }
+  | { type: 'crescendoStarted' }
+  | { type: 'crescendoEnded' }
+  | { type: 'pylonRelayed'; pylonID: number; pitch: Pitch }
+  | { type: 'mirrorReflected'; crystalID: number; pitch: Pitch }
   | { type: 'mitesStunned'; count: number }
   | { type: 'discovery'; id: string };
 

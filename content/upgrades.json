@@ -57,6 +57,26 @@
       "unlock": "discovery.polishing_rig"
     },
     {
+      "id": "bell.long_memory",
+      "structure": "great_bell",
+      "nameKey": "upgrade.bell.long_memory.name",
+      "max": 4,
+      "cost": { "currency": "amber", "base": 3000.0, "growth": 6.0 },
+      "effects": [{ "stat": "wave.max_generation", "op": "add", "value": 1.0 }],
+      "touches": ["chains"],
+      "unlock": "discovery.seal1_broken"
+    },
+    {
+      "id": "bell.resounding_rim",
+      "structure": "great_bell",
+      "nameKey": "upgrade.bell.resounding_rim.name",
+      "max": 6,
+      "cost": { "currency": "amber", "base": 2000.0, "growth": 2.4 },
+      "effects": [{ "stat": "striker.true_strike_multiplier", "op": "add", "value": 0.5 }],
+      "touches": ["striker", "hum"],
+      "unlock": "discovery.seal1_broken"
+    },
+    {
       "id": "mite.hatch",
       "structure": "mite_burrow",
       "nameKey": "upgrade.mite.hatch.name",
@@ -95,6 +115,36 @@
       "effects": [{ "stat": "mite.stun_threshold", "op": "mul", "value": 2.0 }],
       "touches": ["great_bell"],
       "unlock": "discovery.striker_arm"
+    },
+    {
+      "id": "mite.climbing_claws",
+      "structure": "mite_burrow",
+      "nameKey": "upgrade.mite.climbing_claws.name",
+      "max": 1,
+      "cost": { "currency": "amber", "base": 500.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.climber_role", "op": "unlock", "value": 1.0 }],
+      "touches": ["ledges"],
+      "unlock": "discovery.seal1_broken"
+    },
+    {
+      "id": "mite.humming_mites",
+      "structure": "mite_burrow",
+      "nameKey": "upgrade.mite.humming_mites.name",
+      "max": 5,
+      "cost": { "currency": "amber", "base": 1000.0, "growth": 2.5 },
+      "effects": [{ "stat": "mite.hum_per_carrier", "op": "add", "value": 0.002 }],
+      "touches": ["hum"],
+      "unlock": "discovery.seal1_broken"
+    },
+    {
+      "id": "mite.shard_toss",
+      "structure": "mite_burrow",
+      "nameKey": "upgrade.mite.shard_toss.name",
+      "max": 1,
+      "cost": { "currency": "cobalt", "base": 5000.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.shard_toss", "op": "unlock", "value": 1.0 }],
+      "touches": ["piles", "chutes"],
+      "unlock": "discovery.seal2_broken"
     },
     {
       "id": "striker.build",
@@ -137,6 +187,16 @@
       "unlock": "discovery.striker_arm"
     },
     {
+      "id": "striker.off_beat",
+      "structure": "striker_arm",
+      "nameKey": "upgrade.striker.off_beat.name",
+      "max": 1,
+      "cost": { "currency": "cobalt", "base": 20000.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.striker_offbeat", "op": "unlock", "value": 1.0 }],
+      "touches": ["interference"],
+      "unlock": "discovery.seal2_broken"
+    },
+    {
       "id": "polish.walls",
       "structure": "polishing_rig",
       "nameKey": "upgrade.polish.walls.name",
@@ -148,6 +208,26 @@
       ],
       "touches": ["interference"],
       "unlock": "discovery.polishing_rig"
+    },
+    {
+      "id": "polish.second_echo",
+      "structure": "polishing_rig",
+      "nameKey": "upgrade.polish.second_echo.name",
+      "max": 1,
+      "cost": { "currency": "amber", "base": 2000.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.echo_order2", "op": "unlock", "value": 1.0 }],
+      "touches": ["interference"],
+      "unlock": "discovery.seal1_broken"
+    },
+    {
+      "id": "polish.prism_wall",
+      "structure": "polishing_rig",
+      "nameKey": "upgrade.polish.prism_wall.name",
+      "max": 2,
+      "cost": { "currency": "cobalt", "base": 3000.0, "growth": 10.0 },
+      "effects": [{ "stat": "wall.prism_slots", "op": "add", "value": 1.0 }],
+      "touches": ["tuning", "interference"],
+      "unlock": "discovery.seal2_broken"
     },
     {
       "id": "tuning.broad_mouth",
@@ -163,11 +243,27 @@
       "unlock": "discovery.seal1_broken"
     },
     {
+      "id": "tuning.wide_window",
+      "structure": "tuning_hall",
+      "nameKey": "upgrade.tuning.wide_window.name",
+      "max": 6,
+      "cost": { "currency": "amber", "base": 1000.0, "growth": 2.6 },
+      "effects": [{ "stat": "interference.window", "op": "add", "value": 0.015 }],
+      "touches": ["interference"],
+      "unlock": "discovery.seal1_broken"
+    },
+    {
       "id": "tuning.phase_lock",
       "structure": "tuning_hall",
       "nameKey": "upgrade.tuning.phase_lock.name",
       "max": 7,
-      "cost": { "currency": "amber", "base": 2000.0, "growth": 3.0 },
+      "cost": {
+        "currency": "amber",
+        "base": 2000.0,
+        "growth": 3.0,
+        "switchAtLevel": 4,
+        "switchCurrency": "cobalt"
+      },
       "effects": [{ "stat": "interference.gamma", "op": "add", "value": 0.1 }],
       "touches": ["interference"],
       "unlock": "discovery.seal1_broken"
@@ -179,8 +275,28 @@
       "max": 6,
       "cost": { "currency": "amber", "base": 800.0, "growth": 2.5 },
       "effects": [{ "stat": "hum.max_yield_bonus", "op": "add", "value": 0.5 }],
-      "touches": ["economy"],
+      "touches": ["economy", "hum"],
       "unlock": "discovery.seal1_broken"
+    },
+    {
+      "id": "listening.sustain",
+      "structure": "listening_post",
+      "nameKey": "upgrade.listening.sustain.name",
+      "max": 5,
+      "cost": { "currency": "cobalt", "base": 5000.0, "growth": 3.0 },
+      "effects": [{ "stat": "hum.crescendo_duration", "op": "add", "value": 2.0 }],
+      "touches": ["hum"],
+      "unlock": "discovery.first_crescendo"
+    },
+    {
+      "id": "listening.short_rest",
+      "structure": "listening_post",
+      "nameKey": "upgrade.listening.short_rest.name",
+      "max": 5,
+      "cost": { "currency": "cobalt", "base": 5000.0, "growth": 3.0 },
+      "effects": [{ "stat": "hum.crescendo_cooldown", "op": "add", "value": -10.0 }],
+      "touches": ["hum"],
+      "unlock": "discovery.first_crescendo"
     },
     {
       "id": "pylon.build",
@@ -189,7 +305,47 @@
       "max": 8,
       "cost": { "currency": "cobalt", "base": 500.0, "growth": 3.0 },
       "effects": [{ "stat": "pylon.count", "op": "add", "value": 1.0 }],
-      "touches": ["upper_chambers"],
+      "touches": ["upper_chambers", "interference"],
+      "unlock": "discovery.seal2_broken"
+    },
+    {
+      "id": "pylon.gain_coil",
+      "structure": "pylon_workshop",
+      "nameKey": "upgrade.pylon.gain_coil.name",
+      "max": 8,
+      "cost": { "currency": "cobalt", "base": 800.0, "growth": 2.4 },
+      "effects": [{ "stat": "pylon.gain", "op": "add", "value": 0.08 }],
+      "touches": ["damage"],
+      "unlock": "discovery.seal2_broken"
+    },
+    {
+      "id": "pylon.delay_dial",
+      "structure": "pylon_workshop",
+      "nameKey": "upgrade.pylon.delay_dial.name",
+      "max": 1,
+      "cost": { "currency": "cobalt", "base": 2000.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.pylon_delay_dial", "op": "unlock", "value": 1.0 }],
+      "touches": ["interference"],
+      "unlock": "discovery.seal2_broken"
+    },
+    {
+      "id": "pylon.relay_depth",
+      "structure": "pylon_workshop",
+      "nameKey": "upgrade.pylon.relay_depth.name",
+      "max": 4,
+      "cost": { "currency": "cobalt", "base": 3000.0, "growth": 5.0 },
+      "effects": [{ "stat": "pylon.max_hops", "op": "add", "value": 1.0 }],
+      "touches": ["chains"],
+      "unlock": "discovery.seal2_broken"
+    },
+    {
+      "id": "pylon.transposer",
+      "structure": "pylon_workshop",
+      "nameKey": "upgrade.pylon.transposer.name",
+      "max": 1,
+      "cost": { "currency": "cobalt", "base": 4000.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.pylon_transposer", "op": "unlock", "value": 1.0 }],
+      "touches": ["tuning", "mirrors"],
       "unlock": "discovery.seal2_broken"
     },
     {

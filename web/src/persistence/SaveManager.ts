@@ -34,6 +34,31 @@ export function migrateGameState(raw: Partial<GameState>): GameState | null {
     state.schemaVersion = 2;
   }
 
+  // v2 -> v3: add M3 Chambers 2-3 state (Tuning, Crescendo, Prism Walls, Ledges, Climbers, Pylons)
+  if (state.schemaVersion === 2) {
+    if (typeof state.retuneDullRemaining !== 'number') state.retuneDullRemaining = 0;
+    if (typeof state.crescendoHoldTimer !== 'number') state.crescendoHoldTimer = 0;
+    if (typeof state.crescendoRemaining !== 'number') state.crescendoRemaining = 0;
+    if (typeof state.crescendoCooldownRemaining !== 'number') state.crescendoCooldownRemaining = 0;
+    if (!state.prismWalls) state.prismWalls = { left: false, right: false };
+    if (!state.ledgePiles) state.ledgePiles = {};
+    if (!state.miteRoleTargets) state.miteRoleTargets = { climber: 0, scraper: 0 };
+    if (!Array.isArray(state.pylons)) state.pylons = [];
+    if (Array.isArray(state.mites)) {
+      for (const m of state.mites) {
+        if (typeof m.y !== 'number') m.y = 0;
+        if (m.targetLedgeID === undefined) m.targetLedgeID = null;
+      }
+    }
+    if (state.striker) {
+      if (typeof state.striker.offbeatOffset !== 'number') state.striker.offbeatOffset = 0.5;
+      if (typeof state.striker.offbeatFiredThisCycle !== 'boolean') {
+        state.striker.offbeatFiredThisCycle = false;
+      }
+    }
+    state.schemaVersion = 3;
+  }
+
   return state;
 }
 

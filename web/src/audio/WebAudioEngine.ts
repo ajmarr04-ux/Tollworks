@@ -45,8 +45,16 @@ export class WebAudioEngine {
   private pendingStrikes: Array<{ pitch: Pitch; timeMs: number }> = [];
   private fractureTimestamps: number[] = [];
   private lastChuteTimeMs = -Infinity;
+  private lastRelayTimeMs = -Infinity;
+  private lastBlockedTimeMs = -Infinity;
   private lastStruckPitch: Pitch = 'quartz';
   private enabled = true;
+
+  // Sustained Hum drone + Crescendo choir pad (Spec Section 8)
+  private droneGain: GainNode | null = null;
+  private droneFilter: BiquadFilterNode | null = null;
+  private crescendoGain: GainNode | null = null;
+  private droneInitialized = false;
 
   get isEnabled(): boolean {
     return this.enabled;
@@ -87,6 +95,8 @@ export class WebAudioEngine {
 
       // Route dry bus into reverb too
       this.dryGain.connect(convolver);
+
+      this.initHumDrone(this.ctx, convolver);
     }
 
     if (this.ctx.state === 'suspended') {
@@ -97,6 +107,18 @@ export class WebAudioEngine {
       this.loadingStarted = true;
       void this.loadAllSamples();
     }
+  }
+
+  /** Smoothly modulates the sustained Hum pad & Crescendo choir layer. */
+  updateHum(humLevel: number, inCrescendo: boolean): void {
+    if (!this.ctx || !this.droneGain || !this.droneFilter || !this.crescendoGain) return;
+    const h = this.enabled ? Math.min(Math.max(humLevel, 0), 1) : 0;
+    const now = this.ctx.currentTime;
+    const targetGain = h * 0.12;
+    const targetCutoff = 160 + h * 740 + (inCrescendo ? 450 : 0);
+    this.droneGain.gain.setTargetAtTime(targetGain, now, 0.18);
+    this.droneFilter.frequency.setTargetAtTime(targetCutoff, now, 0.22);
+    this.crescendoGain.gain.setTargetAtTime(this.enabled && inCrescendo ? 0.11 : 0.0, now, 0.35);
   }
 
   playStrikeImmediately(pitch: Pitch, amplitude: number): void {
@@ -139,13 +161,31 @@ export class WebAudioEngine {
         const gain = Math.min(0.45 + comboBoost, 0.95);
         this.playSample(`ping_${PITCH_SUFFIX[event.pitch]}`, gain);
         if (event.k >= 2) {
-          // Consonant harmonic overtone accent so ×k interference is audibly unmistakable
           this.playSample('ping_g', Math.min(0.24 + 0.08 * (event.k - 2), 0.5), 1.0);
         }
         break;
       }
+      case 'sealBlocked': {
+        if (now - this.lastBlockedTimeMs < 350) return;
+        this.lastBlockedTimeMs = now;
+        // Dull muted "tink" indicating k < requiredK
+        this.playSample('striker_tick', 0.34, 0.68);
+        break;
+      }
+      case 'pylonRelayed':
+      case 'mirrorReflected': {
+        if (now - this.lastRelayTimeMs < 140) return;
+        this.lastRelayTimeMs = now;
+        this.playSample(`bell_secondary_${PITCH_SUFFIX[event.pitch]}`, 0.22, 1.0);
+        break;
+      }
+      case 'crescendoStarted': {
+        this.playSample('bell_great_c', 0.72);
+        this.playSample('bell_secondary_e', 0.45);
+        this.playSample('bell_secondary_g', 0.42);
+        break;
+      }
       case 'sealStage': {
-        // Low gong + consonant C-major pentatonic chord cluster (Spec Section 8)
         this.playSample('bell_great_c', 0.85, 0.55);
         this.playSample('bell_secondary_c', 0.42);
         this.playSample('bell_secondary_e', 0.36);
@@ -180,6 +220,57 @@ export class WebAudioEngine {
       default:
         break;
     }
+  }
+
+  private initHumDrone(ctx: AudioContext, reverbNode: ConvolverNode): void {
+    if (this.droneInitialized || !this.masterGain) return;
+    this.droneInitialized = true;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 180;
+    filter.Q.value = 0.9;
+
+    const droneGain = ctx.createGain();
+    droneGain.gain.value = 0;
+
+    // Pentatonic C2 + G2 + D3 sustained pad
+    const freqs = [65.41, 98.0, 146.83];
+    for (const f of freqs) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = 0.33;
+      osc.connect(g);
+      g.connect(filter);
+      osc.start();
+    }
+
+    filter.connect(droneGain);
+    droneGain.connect(this.masterGain);
+    droneGain.connect(reverbNode);
+
+    // Crescendo choir / sub swell layer (C3 + E3 + G3 + C1 sub)
+    const crescGain = ctx.createGain();
+    crescGain.gain.value = 0;
+    const crescFreqs = [65.41, 130.81, 164.81, 196.0];
+    for (const f of crescFreqs) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = 0.25;
+      osc.connect(g);
+      g.connect(crescGain);
+      osc.start();
+    }
+    crescGain.connect(reverbNode);
+    crescGain.connect(this.masterGain);
+
+    this.droneFilter = filter;
+    this.droneGain = droneGain;
+    this.crescendoGain = crescGain;
   }
 
   static loudnessGain(amplitude: number): number {

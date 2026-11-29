@@ -1,7 +1,8 @@
 import { Simulation } from '../core/simulation';
-import type { Pitch, Wave } from '../core/types';
-import { waveAmplitude, waveRadius } from '../core/types';
+import type { Pitch, PrismWallsState, Wave } from '../core/types';
+import { PITCH_ORDER, waveAmplitude, waveRadius } from '../core/types';
 import { expandWaveImages } from '../core/waveSystem';
+import type { CameraViewport } from './CameraController';
 
 export const MAX_RENDERED_WAVES = 64;
 
@@ -26,13 +27,20 @@ const FRAGMENT_SHADER = `
 precision highp float;
 varying vec2 v_uv;
 
-uniform vec2 u_worldSize;
+uniform vec2 u_viewOrigin;
+uniform vec2 u_viewSize;
+uniform vec2 u_worldBounds;
 uniform int u_waveCount;
 uniform vec4 u_wavePosRad[${MAX_RENDERED_WAVES}];
 uniform vec4 u_waveColorAlpha[${MAX_RENDERED_WAVES}];
 
 void main() {
-  vec2 worldPos = v_uv * u_worldSize;
+  vec2 worldPos = u_viewOrigin + v_uv * u_viewSize;
+  if (worldPos.x < 0.0 || worldPos.x > u_worldBounds.x || worldPos.y < 0.0 || worldPos.y > u_worldBounds.y) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+
   vec3 accum = vec3(0.0);
   float maxAlpha = 0.0;
 
@@ -58,23 +66,26 @@ void main() {
 `;
 
 /**
- * Full-screen WebGL fragment shader rendering up to 64 active luminous wave rings.
+ * Full-screen WebGL fragment shader rendering up to 64 active luminous wave rings
+ * across the camera viewport of the multi-chamber cavern.
  */
 export class WaveWebGLRenderer {
   private readonly gl: WebGLRenderingContext | null;
   private readonly program: WebGLProgram | null = null;
-  private readonly uWorldSize: WebGLUniformLocation | null = null;
+  private readonly uViewOrigin: WebGLUniformLocation | null = null;
+  private readonly uViewSize: WebGLUniformLocation | null = null;
+  private readonly uWorldBounds: WebGLUniformLocation | null = null;
   private readonly uWaveCount: WebGLUniformLocation | null = null;
   private readonly uWavePosRad: WebGLUniformLocation | null = null;
   private readonly uWaveColorAlpha: WebGLUniformLocation | null = null;
   private readonly posRadData = new Float32Array(MAX_RENDERED_WAVES * 4);
   private readonly colorAlphaData = new Float32Array(MAX_RENDERED_WAVES * 4);
   private readonly worldWidth: number;
-  private readonly worldHeight: number;
+  private readonly chamberHeight: number;
 
-  constructor(canvas: HTMLCanvasElement, worldWidth: number, worldHeight: number) {
+  constructor(canvas: HTMLCanvasElement, worldWidth: number, chamberHeight: number) {
     this.worldWidth = worldWidth;
-    this.worldHeight = worldHeight;
+    this.chamberHeight = chamberHeight;
     const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false });
     this.gl = gl;
     if (!gl) return;
@@ -91,7 +102,9 @@ export class WaveWebGLRenderer {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
 
     this.program = program;
-    this.uWorldSize = gl.getUniformLocation(program, 'u_worldSize');
+    this.uViewOrigin = gl.getUniformLocation(program, 'u_viewOrigin');
+    this.uViewSize = gl.getUniformLocation(program, 'u_viewSize');
+    this.uWorldBounds = gl.getUniformLocation(program, 'u_worldBounds');
     this.uWaveCount = gl.getUniformLocation(program, 'u_waveCount');
     this.uWavePosRad = gl.getUniformLocation(program, 'u_wavePosRad');
     this.uWaveColorAlpha = gl.getUniformLocation(program, 'u_waveColorAlpha');
@@ -124,6 +137,9 @@ export class WaveWebGLRenderer {
   render(
     waves: readonly Wave[],
     reflectivity: number,
+    prismWalls: PrismWallsState,
+    unlockedChambers: number,
+    viewport: CameraViewport,
     currentTick: number,
     interpFraction: number
   ): void {
@@ -136,6 +152,7 @@ export class WaveWebGLRenderer {
     if (waves.length === 0) return;
 
     const effTick = currentTick + interpFraction;
+    const maxPitchIdx = Math.max(0, Math.min(unlockedChambers - 1, PITCH_ORDER.length - 1));
     const rings: Array<{
       x: number;
       y: number;
@@ -150,8 +167,7 @@ export class WaveWebGLRenderer {
       const age = Math.max(0, (effTick - w.birthTick) * Simulation.fixedDeltaTime);
       const radius = waveRadius(w, age);
       const baseAmp = waveAmplitude(w, age);
-      const rgb = PITCH_RGB[w.pitch];
-      const images = expandWaveImages(w, this.worldWidth, reflectivity);
+      const images = expandWaveImages(w, this.worldWidth, reflectivity, prismWalls, maxPitchIdx);
 
       for (const img of images) {
         const effAmp = baseAmp * img.ampMultiplier;
@@ -166,7 +182,7 @@ export class WaveWebGLRenderer {
           y: img.origin.y,
           radius,
           widthPx,
-          rgb,
+          rgb: PITCH_RGB[img.pitch],
           alpha,
           effAmp
         });
@@ -193,8 +209,12 @@ export class WaveWebGLRenderer {
       this.colorAlphaData[off + 3] = r.alpha;
     }
 
+    const totalUnlockedHeight = Math.min(unlockedChambers, 3) * this.chamberHeight;
+
     gl.useProgram(this.program);
-    gl.uniform2f(this.uWorldSize, this.worldWidth, this.worldHeight);
+    gl.uniform2f(this.uViewOrigin, viewport.originX, viewport.originY);
+    gl.uniform2f(this.uViewSize, viewport.width, viewport.height);
+    gl.uniform2f(this.uWorldBounds, this.worldWidth, totalUnlockedHeight);
     gl.uniform1i(this.uWaveCount, count);
     gl.uniform4fv(this.uWavePosRad, this.posRadData);
     gl.uniform4fv(this.uWaveColorAlpha, this.colorAlphaData);

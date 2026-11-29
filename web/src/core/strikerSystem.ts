@@ -71,18 +71,30 @@ export function tickStriker(
   );
   state.striker.beatTimer -= dt;
 
+  // Off-beat upgrade (Spec Section 5.3): second strike per cycle at player-set offset (0.1-0.9)
+  let firedOffbeat = false;
+  if (stats.isUnlocked('feature.striker_offbeat') && !state.striker.offbeatFiredThisCycle) {
+    const offset = Math.min(Math.max(state.striker.offbeatOffset, 0.1), 0.9);
+    const elapsedInCycle = interval - state.striker.beatTimer;
+    if (elapsedInCycle >= offset * interval - 1e-9) {
+      state.striker.offbeatFiredThisCycle = true;
+      firedOffbeat = true;
+    }
+  }
+
   if (state.striker.beatTimer <= 1e-9) {
     state.striker.beatTimer = interval;
     state.striker.timeSinceLastBeat = 0;
+    state.striker.offbeatFiredThisCycle = false;
     events.push({ type: 'beat' });
 
     if (state.striker.beatConsumed) {
       state.striker.beatConsumed = false;
-      return false;
+      return firedOffbeat;
     }
     return true;
   }
-  return false;
+  return firedOffbeat;
 }
 
 /**

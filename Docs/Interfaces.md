@@ -30,6 +30,7 @@ public enum PlayerCommand: Codable, Sendable, Equatable {
     case setRoles(carrier: Int, climber: Int, scraper: Int)
     case setPeal(pattern: PealPattern)
     case setStrikerOffset(Double)
+    case togglePrismWall(side: WallSide)
 }
 ```
 
@@ -41,12 +42,15 @@ public enum GameEvent: Sendable, Equatable {
     case crystalHit(crystalID: Int, k: Int, strain: Double)
     case crystalFractured(crystalID: Int, pitch: Pitch, yield: Double, k: Int)
     case sealStage(chamber: Int, stage: Int)
+    case sealBlocked(chamber: Int, requiredK: Int)
     case trueStrike
     case beat
     case shardsBanked(pitch: Pitch, amount: Double)
     case humChanged(Double)
     case crescendoStarted
     case crescendoEnded
+    case pylonRelayed(pylonID: Int, pitch: Pitch)
+    case mirrorReflected(crystalID: Int, pitch: Pitch)
     case mitesStunned(count: Int)
     case mossSpread(segment: Int)
     case discovery(id: String)

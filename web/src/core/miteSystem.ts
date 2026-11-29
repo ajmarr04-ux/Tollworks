@@ -1,7 +1,10 @@
-import { binTotalValue } from './shardSystem';
+import type { LedgeGeometry } from './shardSystem';
+import { binTotalValue, getUnlockedLedges } from './shardSystem';
 import type { StatSheet } from './statSheet';
 import type {
   ConstantsDef,
+  ContentDB,
+  FloorBin,
   GameEvent,
   GameState,
   MiteState,
@@ -18,16 +21,63 @@ export function syncMiteCount(state: GameState, stats: StatSheet, constants: Con
     state.mites.push({
       id,
       x: constants.world.bellX + offset,
+      y: 0,
       role: 'carrier',
       state: 'seeking',
       carriedPitch: null,
       carriedAmount: 0,
       stunRemaining: 0,
-      walkPhase: 0
+      walkPhase: 0,
+      targetLedgeID: null
     });
   }
   if (state.mites.length > target) {
     state.mites.length = target;
+  }
+  applyMiteRoles(state, stats);
+}
+
+export function setMiteRoles(
+  state: GameState,
+  stats: StatSheet,
+  climberCount: number,
+  scraperCount: number
+): void {
+  const total = state.mites.length;
+  const maxClimbers = stats.isUnlocked('feature.climber_role') ? total : 0;
+  const clampedClimbers = Math.min(Math.max(Math.floor(climberCount), 0), maxClimbers);
+  const maxScrapers = stats.isUnlocked('feature.scraper_role') ? total - clampedClimbers : 0;
+  const clampedScrapers = Math.min(Math.max(Math.floor(scraperCount), 0), maxScrapers);
+
+  state.miteRoleTargets = {
+    climber: clampedClimbers,
+    scraper: clampedScrapers
+  };
+  applyMiteRoles(state, stats);
+}
+
+export function applyMiteRoles(state: GameState, stats: StatSheet): void {
+  const climberAllowed = stats.isUnlocked('feature.climber_role');
+  const scraperAllowed = stats.isUnlocked('feature.scraper_role');
+  const targetClimbers = climberAllowed ? Math.min(state.miteRoleTargets.climber, state.mites.length) : 0;
+  const targetScrapers = scraperAllowed
+    ? Math.min(state.miteRoleTargets.scraper, Math.max(0, state.mites.length - targetClimbers))
+    : 0;
+
+  for (let i = 0; i < state.mites.length; i++) {
+    const mite = state.mites[i];
+    const desiredRole =
+      i < targetClimbers
+        ? 'climber'
+        : i < targetClimbers + targetScrapers
+          ? 'scraper'
+          : 'carrier';
+    if (mite.role !== desiredRole) {
+      mite.role = desiredRole;
+      if (desiredRole === 'carrier') {
+        mite.targetLedgeID = null;
+      }
+    }
   }
 }
 
@@ -37,19 +87,22 @@ export class MiteSystem {
   step(
     state: GameState,
     stats: StatSheet,
-    constants: ConstantsDef,
+    content: ContentDB,
     activeWaves: readonly Wave[],
     dt: number,
     events: GameEvent[]
   ): void {
     if (state.mites.length === 0) return;
 
+    const constants = content.constants;
     this.checkWaveStuns(state, stats, constants, activeWaves, dt, events);
 
     const speed = stats.value('mite.speed');
     const carryCap = Math.max(stats.value('mite.carry'), 1);
-    const leftChuteTarget = constants.world.leftChuteX - 4;
-    const rightChuteTarget = constants.world.rightChuteX + 4;
+    const tossRange = stats.isUnlocked('feature.shard_toss') ? constants.mites.shardTossRange : 0;
+    const leftBankX = constants.world.leftChuteX - 4 + tossRange;
+    const rightBankX = constants.world.rightChuteX + 4 - tossRange;
+    const ledges = getUnlockedLedges(state, content);
 
     for (const mite of state.mites) {
       if (mite.state === 'stunned') {
@@ -61,36 +114,174 @@ export class MiteSystem {
         continue;
       }
 
-      if (mite.state === 'returning') {
-        const distLeft = Math.abs(mite.x - leftChuteTarget);
-        const distRight = Math.abs(mite.x - rightChuteTarget);
-        const targetX = distLeft <= distRight ? leftChuteTarget : rightChuteTarget;
-        if (this.moveToward(mite, targetX, speed * dt)) {
-          if (mite.carriedPitch && mite.carriedAmount > 0) {
-            const p = mite.carriedPitch;
-            const amt = mite.carriedAmount;
-            state.currencies[p] = (state.currencies[p] ?? 0) + amt;
-            state.lifetimeCurrencies[p] = (state.lifetimeCurrencies[p] ?? 0) + amt;
-            events.push({ type: 'shardsBanked', pitch: p, amount: amt });
-          }
-          mite.carriedPitch = null;
-          mite.carriedAmount = 0;
-          mite.state = 'seeking';
-        }
+      if (mite.role === 'climber') {
+        this.stepClimber(mite, state, constants, ledges, speed * dt, carryCap, leftBankX, rightBankX, events);
       } else {
-        const targetBinIdx = this.findBestPileBin(mite.x, state, constants);
-        if (targetBinIdx === -1) continue;
-        const targetX = (targetBinIdx + 0.5) * state.floorHeightmap.binWidth;
-        if (this.moveToward(mite, targetX, speed * dt)) {
-          const scooped = this.scoopFromBin(state, targetBinIdx, carryCap);
-          if (scooped) {
-            mite.carriedPitch = scooped.pitch;
-            mite.carriedAmount = scooped.amount;
-            mite.state = 'returning';
-          }
-        }
+        this.stepCarrier(mite, state, constants, speed * dt, carryCap, leftBankX, rightBankX, events);
       }
     }
+  }
+
+  private stepCarrier(
+    mite: MiteState,
+    state: GameState,
+    constants: ConstantsDef,
+    maxStep: number,
+    carryCap: number,
+    leftBankX: number,
+    rightBankX: number,
+    events: GameEvent[]
+  ): void {
+    // If a reassigned Climber is still up a wall, descend to floor first
+    if (mite.y > 0) {
+      const wallX = mite.x < constants.world.width * 0.5 ? 6 : constants.world.width - 6;
+      if (this.moveX(mite, wallX, maxStep)) {
+        this.moveY(mite, 0, maxStep);
+      }
+      return;
+    }
+
+    if (mite.state === 'returning') {
+      const distLeft = Math.abs(mite.x - leftBankX);
+      const distRight = Math.abs(mite.x - rightBankX);
+      const targetX = distLeft <= distRight ? leftBankX : rightBankX;
+      if (this.moveX(mite, targetX, maxStep)) {
+        this.bankMiteLoad(mite, state, events);
+      }
+      return;
+    }
+
+    const targetBinIdx = this.findBestPileBin(mite.x, state, constants);
+    if (targetBinIdx === -1) return;
+    const targetX = (targetBinIdx + 0.5) * state.floorHeightmap.binWidth;
+    if (this.moveX(mite, targetX, maxStep)) {
+      const scooped = this.scoopFromFloorBin(state.floorHeightmap.bins[targetBinIdx], carryCap);
+      if (scooped) {
+        mite.carriedPitch = scooped.pitch;
+        mite.carriedAmount = scooped.amount;
+        mite.state = 'returning';
+      }
+    }
+  }
+
+  private stepClimber(
+    mite: MiteState,
+    state: GameState,
+    constants: ConstantsDef,
+    ledges: readonly LedgeGeometry[],
+    maxStep: number,
+    carryCap: number,
+    leftBankX: number,
+    rightBankX: number,
+    events: GameEvent[]
+  ): void {
+    const worldW = constants.world.width;
+
+    if (mite.state === 'returning') {
+      if (mite.y > 0) {
+        // Walk to nearest wall edge, then descend to floor
+        const wallX = mite.x < worldW * 0.5 ? 6 : worldW - 6;
+        if (this.moveX(mite, wallX, maxStep)) {
+          this.moveY(mite, 0, maxStep);
+        }
+        return;
+      }
+      const distLeft = Math.abs(mite.x - leftBankX);
+      const distRight = Math.abs(mite.x - rightBankX);
+      const targetX = distLeft <= distRight ? leftBankX : rightBankX;
+      if (this.moveX(mite, targetX, maxStep)) {
+        this.bankMiteLoad(mite, state, events);
+      }
+      return;
+    }
+
+    // Seeking a ledge with stranded shards
+    let targetLedge =
+      mite.targetLedgeID !== null ? ledges.find((l) => l.id === mite.targetLedgeID) : undefined;
+    if (!targetLedge || !this.ledgeHasShards(state, targetLedge.id)) {
+      targetLedge = this.findBestLedge(mite, state, ledges);
+      mite.targetLedgeID = targetLedge ? targetLedge.id : null;
+    }
+
+    if (!targetLedge) {
+      // No ledge shards right now — help clear floor piles!
+      this.stepCarrier(mite, state, constants, maxStep, carryCap, leftBankX, rightBankX, events);
+      return;
+    }
+
+    const wallX = targetLedge.side === 'left' ? 6 : worldW - 6;
+    const scoopX = targetLedge.side === 'left' ? targetLedge.width * 0.45 : worldW - targetLedge.width * 0.45;
+
+    // 1. If not at the ledge's height, travel to the ledge's wall and climb vertically
+    if (Math.abs(mite.y - targetLedge.y) > 0.5) {
+      // If currently on the opposite wall up high, descend first
+      if (mite.y > 0 && Math.abs(mite.x - wallX) > 12) {
+        const curWallX = mite.x < worldW * 0.5 ? 6 : worldW - 6;
+        if (this.moveX(mite, curWallX, maxStep)) {
+          this.moveY(mite, 0, maxStep);
+        }
+        return;
+      }
+      if (this.moveX(mite, wallX, maxStep)) {
+        this.moveY(mite, targetLedge.y, maxStep);
+      }
+      return;
+    }
+
+    // 2. Walk onto the ledge and scoop
+    if (this.moveX(mite, scoopX, maxStep)) {
+      const bin = state.ledgePiles[targetLedge.id];
+      const scooped = bin ? this.scoopFromFloorBin(bin, carryCap) : null;
+      if (scooped) {
+        mite.carriedPitch = scooped.pitch;
+        mite.carriedAmount = scooped.amount;
+        mite.state = 'returning';
+      } else {
+        mite.targetLedgeID = null;
+      }
+    }
+  }
+
+  private bankMiteLoad(mite: MiteState, state: GameState, events: GameEvent[]): void {
+    if (mite.carriedPitch && mite.carriedAmount > 0) {
+      const p = mite.carriedPitch;
+      const amt = mite.carriedAmount;
+      state.currencies[p] = (state.currencies[p] ?? 0) + amt;
+      state.lifetimeCurrencies[p] = (state.lifetimeCurrencies[p] ?? 0) + amt;
+      events.push({ type: 'shardsBanked', pitch: p, amount: amt });
+    }
+    mite.carriedPitch = null;
+    mite.carriedAmount = 0;
+    mite.state = 'seeking';
+    mite.targetLedgeID = null;
+  }
+
+  private ledgeHasShards(state: GameState, ledgeID: number): boolean {
+    const bin = state.ledgePiles[ledgeID];
+    return bin !== undefined && binTotalValue(bin) > 1e-6;
+  }
+
+  private findBestLedge(
+    mite: MiteState,
+    state: GameState,
+    ledges: readonly LedgeGeometry[]
+  ): LedgeGeometry | undefined {
+    let best: LedgeGeometry | undefined;
+    let bestVal = 0;
+    let bestDist = Infinity;
+    for (const ledge of ledges) {
+      const bin = state.ledgePiles[ledge.id];
+      if (!bin) continue;
+      const val = binTotalValue(bin);
+      if (val <= 1e-6) continue;
+      const dist = Math.abs(ledge.y - mite.y);
+      if (val > bestVal + 1e-6 || (Math.abs(val - bestVal) <= 1e-6 && dist < bestDist)) {
+        best = ledge;
+        bestVal = val;
+        bestDist = dist;
+      }
+    }
+    return best;
   }
 
   private checkWaveStuns(
@@ -116,7 +307,7 @@ export class MiteSystem {
       if (ampNow <= threshold) continue;
 
       for (const mite of state.mites) {
-        const dist = Math.hypot(mite.x - w.origin.x, -w.origin.y);
+        const dist = Math.hypot(mite.x - w.origin.x, mite.y - w.origin.y);
         if (!(rPrev < dist && dist <= rNow)) continue;
         const pairKey = `${w.id}:${mite.id}`;
         if (this.stunnedWavePairs.has(pairKey)) continue;
@@ -139,7 +330,7 @@ export class MiteSystem {
     }
   }
 
-  private moveToward(mite: MiteState, targetX: number, maxStep: number): boolean {
+  private moveX(mite: MiteState, targetX: number, maxStep: number): boolean {
     const dx = targetX - mite.x;
     if (Math.abs(dx) <= maxStep) {
       mite.x = targetX;
@@ -147,6 +338,18 @@ export class MiteSystem {
       return true;
     }
     mite.x += Math.sign(dx) * maxStep;
+    mite.walkPhase = (mite.walkPhase + 0.15) % 1;
+    return false;
+  }
+
+  private moveY(mite: MiteState, targetY: number, maxStep: number): boolean {
+    const dy = targetY - mite.y;
+    if (Math.abs(dy) <= maxStep) {
+      mite.y = targetY;
+      mite.walkPhase = (mite.walkPhase + 0.15) % 1;
+      return true;
+    }
+    mite.y += Math.sign(dy) * maxStep;
     mite.walkPhase = (mite.walkPhase + 0.15) % 1;
     return false;
   }
@@ -173,12 +376,10 @@ export class MiteSystem {
     return bestIdx;
   }
 
-  private scoopFromBin(
-    state: GameState,
-    binIdx: number,
+  private scoopFromFloorBin(
+    bin: FloorBin | undefined,
     carryCap: number
   ): { pitch: Pitch; amount: number } | null {
-    const bin = state.floorHeightmap.bins[binIdx];
     if (!bin) return null;
     let bestPitch: Pitch | null = null;
     let bestVal = 0;
