@@ -19,44 +19,10 @@ public struct StatSheet: Sendable, Equatable {
             }
             .sorted { $0.0.id < $1.0.id }
 
-        // 1. add
-        for (upgrade, level) in activeUpgrades {
-            for effect in upgrade.effects where effect.op == .add {
-                guard let key = StatKey(rawValue: effect.stat) else { continue }
-                let previous = base[key] ?? 0.0
-                let candidate = previous + effect.value * Double(level)
-                base[key] = StatSheet.sanitize(candidate, fallback: previous)
-            }
-        }
-
-        // 2. mul
-        for (upgrade, level) in activeUpgrades {
-            for effect in upgrade.effects where effect.op == .mul {
-                guard let key = StatKey(rawValue: effect.stat) else { continue }
-                let previous = base[key] ?? 1.0
-                let candidate = previous * pow(effect.value, Double(level))
-                base[key] = StatSheet.sanitize(candidate, fallback: previous)
-            }
-        }
-
-        // 3. set
-        for (upgrade, _) in activeUpgrades {
-            for effect in upgrade.effects where effect.op == .set {
-                guard let key = StatKey(rawValue: effect.stat) else { continue }
-                let previous = base[key] ?? 0.0
-                base[key] = StatSheet.sanitize(effect.value, fallback: previous)
-            }
-        }
-
-        // 4. unlock
-        for (upgrade, _) in activeUpgrades {
-            for effect in upgrade.effects where effect.op == .unlock {
-                guard let key = StatKey(rawValue: effect.stat) else { continue }
-                if effect.value != 0 {
-                    flags.insert(key)
-                }
-            }
-        }
+        Self.applyAddEffects(activeUpgrades, to: &base)
+        Self.applyMulEffects(activeUpgrades, to: &base)
+        Self.applySetEffects(activeUpgrades, to: &base)
+        Self.applyUnlockEffects(activeUpgrades, to: &flags)
 
         // Apply hard spec floors/clamps.
         if let decay = base[.waveDecay] {
@@ -68,6 +34,48 @@ public struct StatSheet: Sendable, Equatable {
 
         self.values = base
         self.unlocks = flags
+    }
+
+    private static func applyAddEffects(_ upgrades: [(UpgradeDef, Int)], to base: inout [StatKey: Double]) {
+        for (upgrade, level) in upgrades {
+            for effect in upgrade.effects where effect.op == .add {
+                guard let key = StatKey(rawValue: effect.stat) else { continue }
+                let previous = base[key] ?? 0.0
+                let candidate = previous + effect.value * Double(level)
+                base[key] = sanitize(candidate, fallback: previous)
+            }
+        }
+    }
+
+    private static func applyMulEffects(_ upgrades: [(UpgradeDef, Int)], to base: inout [StatKey: Double]) {
+        for (upgrade, level) in upgrades {
+            for effect in upgrade.effects where effect.op == .mul {
+                guard let key = StatKey(rawValue: effect.stat) else { continue }
+                let previous = base[key] ?? 1.0
+                let candidate = previous * pow(effect.value, Double(level))
+                base[key] = sanitize(candidate, fallback: previous)
+            }
+        }
+    }
+
+    private static func applySetEffects(_ upgrades: [(UpgradeDef, Int)], to base: inout [StatKey: Double]) {
+        for (upgrade, _) in upgrades {
+            for effect in upgrade.effects where effect.op == .set {
+                guard let key = StatKey(rawValue: effect.stat) else { continue }
+                let previous = base[key] ?? 0.0
+                base[key] = sanitize(effect.value, fallback: previous)
+            }
+        }
+    }
+
+    private static func applyUnlockEffects(_ upgrades: [(UpgradeDef, Int)], to flags: inout Set<StatKey>) {
+        for (upgrade, _) in upgrades {
+            for effect in upgrade.effects where effect.op == .unlock && effect.value != 0 {
+                if let key = StatKey(rawValue: effect.stat) {
+                    flags.insert(key)
+                }
+            }
+        }
     }
 
     public func value(for key: StatKey) -> Double {

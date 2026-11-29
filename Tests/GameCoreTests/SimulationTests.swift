@@ -13,34 +13,46 @@ final class SimulationTests: XCTestCase {
         return try ContentLoader.load(from: url)
     }
 
+    private struct DeterminismRunResult {
+        let hash: UInt64
+        let mites: Int
+        let strikerUnlocked: Bool
+        let lifetimeQuartz: Double
+    }
+
     /// Spec Section 14: 100,000 ticks with identical seed & command log produce identical GameState hash.
     func testDeterminismOver100kTicks() throws {
         let content = try loadContent()
 
-        func runOnce() throws -> UInt64 {
+        func runOnce() throws -> DeterminismRunResult {
             var initialState = GameState(seed: 0xC0FF_EE42)
-            initialState.addCurrency(.quartz, amount: 500.0)
+            initialState.addCurrency(.quartz, amount: 1_000.0)
             let sim = Simulation(content: content, state: initialState)
 
             for tick in 0..<100_000 {
                 var cmds: [PlayerCommand] = []
-                if tick % 120 == 0 {
-                    cmds.append(.strike(bellID: 0))
-                }
-                if tick == 500 {
-                    cmds.append(.buy(upgradeID: "bell.heavier_clapper", count: .ten))
-                }
-                if tick == 2_000 {
-                    cmds.append(.retune(bellID: 0, pitch: .amber))
-                }
+                if tick % 120 == 0 { cmds.append(.strike(bellID: 0)) }
+                if tick == 300 { cmds.append(.buy(upgradeID: "mite.hatch", count: .one)) }
+                if tick == 400 { cmds.append(.buy(upgradeID: "striker.build", count: .one)) }
+                if tick == 500 { cmds.append(.buy(upgradeID: "bell.heavier_clapper", count: .ten)) }
+                if tick == 2_000 { cmds.append(.retune(bellID: 0, pitch: .amber)) }
+                if tick == 4_000 { cmds.append(.retune(bellID: 0, pitch: .quartz)) }
                 _ = sim.step(cmds)
             }
-            return try sim.snapshot.deterministicHash()
+            return DeterminismRunResult(
+                hash: try sim.snapshot.deterministicHash(),
+                mites: sim.snapshot.mites.count,
+                strikerUnlocked: sim.stats.isUnlocked(.featureStriker),
+                lifetimeQuartz: sim.snapshot.lifetimeCurrencies[.quartz] ?? 0.0
+            )
         }
 
-        let hashA = try runOnce()
-        let hashB = try runOnce()
-        XCTAssertEqual(hashA, hashB)
+        let runA = try runOnce()
+        let runB = try runOnce()
+        XCTAssertEqual(runA.hash, runB.hash)
+        XCTAssertGreaterThanOrEqual(runA.mites, 1)
+        XCTAssertTrue(runA.strikerUnlocked)
+        XCTAssertGreaterThan(runA.lifetimeQuartz, 1_000.0)
     }
 
     func testSplitMix64DeterminismAndRange() {

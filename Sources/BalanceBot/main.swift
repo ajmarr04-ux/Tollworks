@@ -9,47 +9,40 @@ struct CLIOptions {
     var outCSVPath: String?
 }
 
+func applyFlag(_ arg: String, value: String, to options: inout CLIOptions) -> Bool {
+    switch arg {
+    case "--content":
+        options.contentPath = value
+        return true
+    case "--policy":
+        guard let parsed = PolicyKind(rawValue: value) else { return false }
+        options.policy = parsed
+        return true
+    case "--seed":
+        guard let parsed = UInt64(value) else { return false }
+        options.seed = parsed
+        return true
+    case "--ticks":
+        guard let parsed = UInt64(value) else { return false }
+        options.ticks = parsed
+        return true
+    case "--out-csv":
+        options.outCSVPath = value
+        return true
+    default:
+        return false
+    }
+}
+
 func parseArgs(_ args: [String]) -> CLIOptions {
     var options = CLIOptions()
     var index = 1
     while index < args.count {
-        let arg = args[index]
-        let nextValue: String? = (index + 1 < args.count) ? args[index + 1] : nil
-        switch arg {
-        case "--content":
-            if let value = nextValue {
-                options.contentPath = value
-                index += 2
-                continue
-            }
-        case "--policy":
-            if let value = nextValue, let parsed = PolicyKind(rawValue: value) {
-                options.policy = parsed
-                index += 2
-                continue
-            }
-        case "--seed":
-            if let value = nextValue, let parsed = UInt64(value) {
-                options.seed = parsed
-                index += 2
-                continue
-            }
-        case "--ticks":
-            if let value = nextValue, let parsed = UInt64(value) {
-                options.ticks = parsed
-                index += 2
-                continue
-            }
-        case "--out-csv":
-            if let value = nextValue {
-                options.outCSVPath = value
-                index += 2
-                continue
-            }
-        default:
-            break
+        if index + 1 < args.count, applyFlag(args[index], value: args[index + 1], to: &options) {
+            index += 2
+        } else {
+            index += 1
         }
-        index += 1
     }
     return options
 }

@@ -12,18 +12,7 @@ struct ContentView: View {
 
             switch bootstrapResult {
             case .success(let content):
-                VStack(spacing: 12) {
-                    Text("app.title")
-                        .font(.title2.weight(.medium))
-                        .foregroundStyle(Color(red: 237.0 / 255.0, green: 239.0 / 255.0, blue: 245.0 / 255.0))
-                    Text("discovery.first_strike.caption")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text("\(content.chambers.count) chambers · \(content.upgrades.count) upgrades loaded")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.tertiary)
-                }
-                .padding()
+                CavernPlayView(content: content)
             case .failure(let error):
                 VStack(spacing: 8) {
                     Text("Content load failed")
@@ -36,6 +25,33 @@ struct ContentView: View {
                 }
                 .padding()
             }
+        }
+    }
+}
+
+private struct CavernPlayView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var viewModel: GameViewModel
+
+    init(content: ContentDB) {
+        self._viewModel = State(initialValue: GameViewModel(content: content))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                CavernView(scene: viewModel.scene)
+                M1TopHUDView(viewModel: viewModel)
+            }
+            if !viewModel.visibleUpgrades.isEmpty {
+                M1QuickUpgradeBar(viewModel: viewModel)
+            }
+        }
+        .onAppear {
+            viewModel.setSceneActive(scenePhase == .active)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            viewModel.setSceneActive(newPhase == .active)
         }
     }
 }

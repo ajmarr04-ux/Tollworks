@@ -23,6 +23,11 @@ targets:
     platform: iOS
     sources:
       - path: App/Tollworks
+        excludes:
+          - Resources/Audio
+      - path: App/Tollworks/Resources/Audio
+        buildPhase: resources
+        type: folder
       - path: content
         buildPhase: resources
         type: folder

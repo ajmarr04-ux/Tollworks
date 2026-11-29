@@ -10,11 +10,28 @@ public final class Simulation {
     public let content: ContentDB
     private var state: GameState
     private var cachedStats: StatSheet
+    private var waveSystem: WaveSystem
+    private var shardSystem: ShardSystem
+    private var miteSystem: MiteSystem
 
     public init(content: ContentDB, state: GameState) {
         self.content = content
         self.state = state
         self.cachedStats = StatSheet(content: content, upgradeLevels: state.upgradeLevels)
+        self.waveSystem = WaveSystem()
+        self.shardSystem = ShardSystem()
+        self.miteSystem = MiteSystem()
+
+        if self.state.crystals.isEmpty {
+            CrystalSystem.seedChamber1(into: &self.state, content: content)
+        }
+        if self.state.floorHeightmap.bins.isEmpty {
+            self.state.floorHeightmap = FloorHeightmap.empty(
+                worldWidth: content.constants.world.width,
+                binWidth: content.constants.shards.heightmapBinWidth
+            )
+        }
+        MiteSystem.syncMiteCount(state: &self.state, stats: self.cachedStats, constants: content.constants)
     }
 
     public var snapshot: GameState {
@@ -25,18 +42,98 @@ public final class Simulation {
         cachedStats
     }
 
+    /// Transient active simulation waves (not persisted in `GameState`).
+    public var activeWaves: [Wave] {
+        waveSystem.activeWaves
+    }
+
+    /// Returns up to `limit` strongest active waves for shader rendering.
+    public func topWavesForRendering(limit: Int) -> [Wave] {
+        waveSystem.topWavesForRendering(limit: limit, atTick: state.tick)
+    }
+
+    /// Transient airborne shard particles for Scene rendering.
+    public var airborneShards: [ShardParticle] {
+        shardSystem.airborneShards
+    }
+
+    /// Current bell pile dampening multiplier `1 / (1 + P / K)`.
+    public var pileDampeningFactor: Double {
+        ShardSystem.pileDampeningFactor(
+            heightmap: state.floorHeightmap,
+            stats: cachedStats,
+            constants: content.constants
+        )
+    }
+
+    /// Normalized Striker Arm beat progress in `0.0...1.0` (`0.0` when locked).
+    public var strikerBeatProgress: Double {
+        StrikerSystem.beatProgress(
+            state: state,
+            stats: cachedStats,
+            constants: content.constants
+        )
+    }
+
     /// Advances the simulation by exactly `1/60` s after applying `commands`.
     public func step(_ commands: [PlayerCommand]) -> [GameEvent] {
         var events: [GameEvent] = []
+        let dt = Self.fixedDeltaTime
 
         for command in commands {
             handle(command, events: &events)
         }
 
-        // Advance simulation tick deterministically (M1+ subsystems plug in here).
-        state.tick &+= 1
+        if StrikerSystem.tick(
+            state: &state,
+            stats: cachedStats,
+            constants: content.constants,
+            dt: dt,
+            events: &events
+        ) {
+            spawnGreatBellWave(multiplier: 1.0, events: &events)
+        }
 
+        stepWavesAndCrystals(events: &events)
+        CrystalSystem.stepRegrow(state: &state, dt: dt)
+        shardSystem.step(state: &state, constants: content.constants, dt: dt, events: &events)
+        miteSystem.step(
+            state: &state,
+            stats: cachedStats,
+            content: content,
+            activeWaves: waveSystem.activeWaves,
+            events: &events
+        )
+        waveSystem.expireWaves(atTick: state.tick &+ 1, content: content)
+        StrikerSystem.checkDiscoveries(state: &state, events: &events)
+
+        state.tick &+= 1
         return events
+    }
+
+    private func stepWavesAndCrystals(events: inout [GameEvent]) {
+        let strainHits = waveSystem.step(
+            state: state,
+            stats: cachedStats,
+            content: content,
+            events: &events
+        )
+        for hit in strainHits {
+            if let fracture = CrystalSystem.applyStrain(
+                hit,
+                state: &state,
+                content: content,
+                events: &events
+            ) {
+                shardSystem.spawnShards(
+                    origin: fracture.position,
+                    pitch: fracture.pitch,
+                    yieldAmount: fracture.yieldAmount,
+                    constants: content.constants,
+                    rng: &state.rng
+                )
+            }
+        }
     }
 
     private func handle(_ command: PlayerCommand, events: inout [GameEvent]) {
@@ -50,7 +147,7 @@ public final class Simulation {
                 state.greatBellPitch = pitch
             }
         case .placePylon, .configurePylon, .setRoles, .setPeal, .setStrikerOffset:
-            // Handled in M1–M4 work packages (WP6, WP7, WP10).
+            // Handled in M2–M4 work packages.
             break
         }
     }
@@ -58,44 +155,39 @@ public final class Simulation {
     private func handleStrike(bellID: BellID, events: inout [GameEvent]) {
         guard bellID == 0 else { return }
 
-        if !state.unlockedDiscoveries.contains("discovery.first_strike") {
-            state.unlockedDiscoveries.append("discovery.first_strike")
-            events.append(.discovery(id: "discovery.first_strike"))
-        }
-
-        let pitch = state.greatBellPitch
-        let baseSpeed = content.constants.waves.baseSpeed
-        let pitchBonus = content.constants.waves.pitchSpeedBonusPerIndex
-        let speed = baseSpeed * (1.0 + pitchBonus * Double(pitch.index))
-
-        let reflectionOrder: UInt8
-        if cachedStats.isUnlocked(.featureEchoOrder2) {
-            reflectionOrder = 2
-        } else if cachedStats.isUnlocked(.featureEchoOrder1) {
-            reflectionOrder = 1
-        } else {
-            reflectionOrder = 0
-        }
-
-        let wave = Wave(
-            id: state.nextWaveID,
-            origin: Vec2(x: content.constants.world.bellX, y: 0.0),
-            birthTick: state.tick,
-            a0: cachedStats.value(for: .greatBellA0),
-            decay: cachedStats.value(for: .waveDecay),
-            speed: speed,
-            pitch: pitch,
-            generation: 0,
-            hops: 0,
-            sourceKind: .bell,
-            reflectionOrder: reflectionOrder
+        StrikerSystem.unlockDiscovery("discovery.first_strike", state: &state, events: &events)
+        let multiplier = StrikerSystem.evaluateManualStrike(
+            state: &state,
+            stats: cachedStats,
+            constants: content.constants,
+            events: &events
         )
-        state.nextWaveID &+= 1
-        events.append(.waveSpawned(wave))
+        spawnGreatBellWave(multiplier: multiplier, events: &events)
+    }
+
+    private func spawnGreatBellWave(multiplier: Double, events: inout [GameEvent]) {
+        let rawA0 = cachedStats.value(for: .greatBellA0) * pileDampeningFactor * multiplier
+        let params = WaveSpawnParams(
+            origin: Vec2(x: content.constants.world.bellX, y: 0.0),
+            rawA0: rawA0,
+            pitch: state.greatBellPitch,
+            sourceKind: .bell
+        )
+        waveSystem.spawnWave(
+            params: params,
+            state: &state,
+            stats: cachedStats,
+            content: content,
+            events: &events
+        )
     }
 
     private func handleBuy(upgradeID: String, count: BuyCount) {
         guard let upgrade = content.upgradesByID[upgradeID] else { return }
+        guard upgrade.unlock.isEmpty || state.unlockedDiscoveries.contains(upgrade.unlock) else {
+            return
+        }
+
         let currentLevel = state.upgradeLevels[upgradeID] ?? 0
         guard currentLevel < upgrade.max else { return }
 
@@ -125,6 +217,7 @@ public final class Simulation {
         if purchased > 0 {
             state.upgradeLevels[upgradeID] = level
             cachedStats = StatSheet(content: content, upgradeLevels: state.upgradeLevels)
+            MiteSystem.syncMiteCount(state: &state, stats: cachedStats, constants: content.constants)
         }
     }
 }
