@@ -40,6 +40,20 @@ describe('Tollworks WebCore M1', () => {
     expect(sim.airborneShards.length).toBeGreaterThanOrEqual(3);
   });
 
+  it('fresh player banks >= 5 Q from wall chutes and unlocks Mite Burrow without soft-lock', () => {
+    const sim = new Simulation(content, createInitialGameState(content, 42n));
+    for (let strike = 0; strike < 16; strike++) {
+      for (let t = 0; t < 25; t++) {
+        sim.step(t === 0 ? [{ type: 'strike', bellID: 0 }] : []);
+      }
+    }
+    for (let t = 0; t < 180; t++) {
+      sim.step();
+    }
+    expect(sim.snapshot.currencies.quartz).toBeGreaterThanOrEqual(5);
+    expect(sim.snapshot.unlockedDiscoveries).toContain('discovery.mite_burrow');
+  });
+
   it('caps active waves at 96 and clamps amplitude', () => {
     const sim = new Simulation(content, createInitialGameState(content, 7n));
     for (let i = 0; i < 120; i++) {

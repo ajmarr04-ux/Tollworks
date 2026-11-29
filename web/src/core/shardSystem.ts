@@ -88,10 +88,14 @@ export class ShardSystem {
         }
       }
 
-      // Spray inward from walls toward the cavern floor
+      // First shard drops gently down the wall toward the chute below so early strikes bank Quartz
+      // and unlock Mites; remaining shards arc inward to form visible floor piles for Mites to haul.
       const inwardDir = origin.x < constants.world.width * 0.5 ? 1 : -1;
-      const vx = inwardDir * rng.nextRange(45, 140);
-      const vy = rng.nextRange(30, 120);
+      const vx =
+        i === 0
+          ? inwardDir * rng.nextRange(-8, 10)
+          : inwardDir * rng.nextRange(25, 115);
+      const vy = i === 0 ? rng.nextRange(10, 45) : rng.nextRange(35, 120);
 
       this.shards.push({
         id: this.nextShardID++,
