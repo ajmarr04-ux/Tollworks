@@ -225,7 +225,9 @@ final class CavernNodePools {
     }
 
     func syncCrystals(_ crystals: [CrystalState], content: ContentDB) {
-        let plainRadius = CGFloat(content.crystals.archetype(for: .plain)?.radius ?? 18.0)
+        let plainRadius = CGFloat(
+            content.crystals.archetypes.first(where: { $0.kind == .plain })?.radius ?? 18.0
+        )
         let regrowDuration = content.constants.crystals.socketRegrowTime
 
         for crystal in crystals {
