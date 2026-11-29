@@ -24,7 +24,7 @@ final class CavernScene: SKScene {
 
     private let content: ContentDB
     private let simulation: Simulation
-    private let audioEngine: AudioEngine
+    private let soundEngine: AudioEngine
     private let hapticsEngine: HapticsEngine
     var onHUDUpdate: ((SceneHUDSnapshot) -> Void)?
 
@@ -46,7 +46,7 @@ final class CavernScene: SKScene {
     ) {
         self.content = content
         self.simulation = simulation
-        self.audioEngine = audioEngine
+        self.soundEngine = audioEngine
         self.hapticsEngine = hapticsEngine
 
         let worldSize = CGSize(
@@ -80,10 +80,10 @@ final class CavernScene: SKScene {
         isPaused = !isActive
         lastUpdateTime = nil
         if isActive {
-            audioEngine.start()
+            soundEngine.start()
             hapticsEngine.restartIfNeeded()
         } else {
-            audioEngine.stop()
+            soundEngine.stop()
         }
     }
 
@@ -138,7 +138,7 @@ final class CavernScene: SKScene {
     private func triggerImmediateBellTap() {
         let state = simulation.snapshot
         let effectiveA0 = simulation.stats.value(for: .greatBellA0) * simulation.pileDampeningFactor
-        audioEngine.playStrikeImmediately(pitch: state.greatBellPitch, amplitude: effectiveA0)
+        soundEngine.playStrikeImmediately(pitch: state.greatBellPitch, amplitude: effectiveA0)
         hapticsEngine.playStrikeImmediately(amplitude: effectiveA0)
         nodePools?.playBellStrike(isTrueStrike: false)
         pendingCommands.append(.strike(bellID: 0))
@@ -147,7 +147,7 @@ final class CavernScene: SKScene {
     private func fanOut(events: [GameEvent]) {
         let tick = simulation.snapshot.tick
         for event in events {
-            audioEngine.handle(event: event, currentTick: tick)
+            soundEngine.handle(event: event, currentTick: tick)
             hapticsEngine.handle(event: event)
             handleVisualEvent(event)
         }
