@@ -118,6 +118,14 @@ export class StatSheet {
     if (pylonHops !== undefined) {
       base.set('pylon.max_hops', Math.min(pylonHops, 5));
     }
+    const scrapeTime = base.get('scraper.scrape_time');
+    if (scrapeTime !== undefined) {
+      base.set('scraper.scrape_time', Math.max(scrapeTime, c.moss.minScrapeTime));
+    }
+    const secBells = base.get('forge.secondary_bells');
+    if (secBells !== undefined) {
+      base.set('forge.secondary_bells', Math.min(secBells, c.forge.secondarySockets.length));
+    }
 
     this.values = base;
     this.unlocks = flags;
@@ -145,6 +153,7 @@ export class StatSheet {
     const r = content.crystals.resonanceTable;
     return new Map<string, number>([
       ['bell.great.a0', c.waves.greatBellBaseA0],
+      ['bell.secondary.a0_mult', 1.0],
       ['wave.decay', c.waves.baseDecay],
       ['wave.sympathy_ratio', c.waves.sympathyBaseRatio],
       ['wave.max_generation', c.waves.maxGeneration],
@@ -169,7 +178,12 @@ export class StatSheet {
       ['hum.crescendo_cooldown', c.hum.crescendoCooldown],
       ['pylon.count', 0],
       ['pylon.gain', c.pylons.baseGain],
-      ['pylon.max_hops', c.waves.maxPylonHops]
+      ['pylon.max_hops', c.waves.maxPylonHops],
+      ['moss.spread_interval', c.moss.baseSpreadInterval],
+      ['moss.lacquer_level', 0],
+      ['scraper.scrape_time', c.moss.baseScrapeTime],
+      ['forge.smelt_rate', 1.0],
+      ['forge.secondary_bells', 0]
     ]);
   }
 }

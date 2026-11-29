@@ -38,24 +38,32 @@ export function heightmapBinHeight(heightmap: FloorHeightmap, index: number, hei
   return binTotalValue(bin) * heightPerValue;
 }
 
-export function computePileDampening(
+export function computePileDampeningAt(
   heightmap: FloorHeightmap,
+  centerX: number,
   stats: StatSheet,
   constants: ConstantsDef
 ): number {
-  const bellX = constants.world.bellX;
   const radius = constants.shards.pileDampeningRadius;
-  const minX = bellX - radius;
-  const maxX = bellX + radius;
+  const minX = centerX - radius;
+  const maxX = centerX + radius;
   let pileValue = 0;
   for (let i = 0; i < heightmap.bins.length; i++) {
-    const centerX = (i + 0.5) * heightmap.binWidth;
-    if (centerX >= minX && centerX <= maxX) {
+    const binX = (i + 0.5) * heightmap.binWidth;
+    if (binX >= minX && binX <= maxX) {
       pileValue += binTotalValue(heightmap.bins[i]);
     }
   }
   const k = Math.max(stats.value('pile.dampening_k'), 1e-6);
   return 1 / (1 + pileValue / k);
+}
+
+export function computePileDampening(
+  heightmap: FloorHeightmap,
+  stats: StatSheet,
+  constants: ConstantsDef
+): number {
+  return computePileDampeningAt(heightmap, constants.world.bellX, stats, constants);
 }
 
 export interface LedgeGeometry {

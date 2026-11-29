@@ -1,3 +1,4 @@
+import { isWallSegmentMossy } from './mossSystem';
 import type { StatSheet } from './statSheet';
 import type {
   ContentDB,
@@ -27,9 +28,16 @@ export interface MirrorEmission {
   generation: number;
 }
 
+export interface HollowBurst {
+  crystalID: number;
+  position: Vec2;
+  a0: number;
+}
+
 export interface WaveStepResult {
   applications: StrainApplication[];
   mirrorEmissions: MirrorEmission[];
+  hollowBursts: HollowBurst[];
 }
 
 export interface WaveImage {
@@ -262,8 +270,14 @@ export class WaveSystem {
     );
     const mirrorArchetype = content.crystals.archetypes.find((a) => a.kind === 'mirror');
     const mirrorReemitMult = mirrorArchetype?.mirrorReemitMultiplier ?? 0.8;
+    const hollowArchetype = content.crystals.archetypes.find((a) => a.kind === 'hollow');
+    const hollowCapMult = hollowArchetype?.hollowCapacityMultiplier ?? 6.0;
+    const hollowBurstMult = hollowArchetype?.hollowBurstMultiplier ?? 1.5;
+    const mossSegHeight = content.constants.moss.segmentHeight;
+    const hasMoss = state.mossSegments.length > 0;
 
     const mirrorEmissions: MirrorEmission[] = [];
+    const hollowBursts: HollowBurst[] = [];
 
     for (const wave of this.waves) {
       const prevAge = Math.max(0, (tick - wave.birthTick) * dt);
@@ -294,12 +308,29 @@ export class WaveSystem {
           const distSq = dx * dx + dy * dy;
           if (distSq <= rPrev * rPrev || distSq > rNow * rNow) continue;
 
-          // Prevent a Mirror crystal from immediately re-hitting itself on its own reflection
-          if (wave.sourceKind === 'mirror' && distSq < 16 && nextAge < 0.05) continue;
+          // Prevent a Mirror or Hollow crystal from immediately re-hitting itself on its own emission
+          if ((wave.sourceKind === 'mirror' || wave.sourceKind === 'hollow') && distSq < 16 && nextAge < 0.05) {
+            continue;
+          }
 
           const tripleKey = `${wave.id}:${img.imageIndex}:${crystal.socketID}`;
           if (this.hitTriples.has(tripleKey)) continue;
           this.hitTriples.add(tripleKey);
+
+          // Damper Moss (Spec Section 3 & 4): mossy wall segments have rho = 0
+          if (
+            hasMoss &&
+            img.imageIndex > 0 &&
+            WaveSystem.isImageBlockedByMoss(
+              img,
+              crystal.position,
+              worldWidth,
+              state.mossSegments,
+              mossSegHeight
+            )
+          ) {
+            continue;
+          }
 
           const trans = transmissionFactor(
             originChamber,
@@ -336,6 +367,26 @@ export class WaveSystem {
 
           const res = WaveSystem.resonance(img.pitch, crystal.pitch, stats, content);
           const weightedAmp = effAmp * res;
+
+          // Hollow crystal (Spec Section 4): takes no strain; stores A x R as charge (cap 6x HP).
+          // When full, bursts one Verdigris wave with a0 = 1.5x stored charge and splits open.
+          if (crystal.kind === 'hollow') {
+            const capacity = crystal.maxHP * hollowCapMult;
+            crystal.charge += weightedAmp;
+            if (crystal.charge >= capacity - 1e-9) {
+              const stored = Math.max(crystal.charge, capacity);
+              crystal.charge = capacity;
+              hollowBursts.push({
+                crystalID: crystal.socketID,
+                position: { x: crystal.position.x, y: crystal.position.y },
+                a0: stored * hollowBurstMult
+              });
+              // Mark dead immediately so additional hits this tick don't double-burst
+              crystal.isAlive = false;
+            }
+            continue;
+          }
+
           const waveKey = `${wave.id}:${img.imageIndex}`;
 
           let buf = this.hitBuffers.get(crystal.socketID);
@@ -375,7 +426,42 @@ export class WaveSystem {
       }
     }
 
-    return { applications, mirrorEmissions };
+    return { applications, mirrorEmissions, hollowBursts };
+  }
+
+  private static isImageBlockedByMoss(
+    img: WaveImage,
+    target: Vec2,
+    worldWidth: number,
+    mossSegments: readonly string[],
+    segmentHeight: number
+  ): boolean {
+    const dx = target.x - img.origin.x;
+    if (Math.abs(dx) < 1e-6) return false;
+    const yAtX = (wallX: number): number => {
+      const t = (wallX - img.origin.x) / dx;
+      return img.origin.y + t * (target.y - img.origin.y);
+    };
+
+    if (img.imageIndex === 1) {
+      return isWallSegmentMossy(mossSegments, 'left', yAtX(0), segmentHeight);
+    }
+    if (img.imageIndex === 2) {
+      return isWallSegmentMossy(mossSegments, 'right', yAtX(worldWidth), segmentHeight);
+    }
+    if (img.imageIndex === 3) {
+      return (
+        isWallSegmentMossy(mossSegments, 'left', yAtX(0), segmentHeight) ||
+        isWallSegmentMossy(mossSegments, 'right', yAtX(-worldWidth), segmentHeight)
+      );
+    }
+    if (img.imageIndex === 4) {
+      return (
+        isWallSegmentMossy(mossSegments, 'right', yAtX(worldWidth), segmentHeight) ||
+        isWallSegmentMossy(mossSegments, 'left', yAtX(2 * worldWidth), segmentHeight)
+      );
+    }
+    return false;
   }
 
   expireWaves(nextTick: number, content: ContentDB, dt: number): void {

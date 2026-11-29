@@ -22,8 +22,10 @@ export const DISCOVERY_CAPTIONS: Record<string, string> = {
   'discovery.seal1_broken.caption': 'Above, a warmer colour.',
   'discovery.first_crescendo.caption': 'The whole cavern is singing.',
   'discovery.seal2_broken.caption': 'The sound grows thin up here.',
+  'discovery.seal3_broken.caption': 'Deep green light, and a muffled hum.',
   'discovery.first_moss.caption': 'Something here drinks sound.',
   'discovery.first_smelt.caption': 'Shards remember being stone.',
+  'discovery.seal4_broken.caption': 'Stone armored against a single voice.',
   'discovery.seal5_broken.caption': 'There is a lid on the world.',
   'discovery.lid_broken.caption': 'Light. And a sound no one has made.'
 };
@@ -35,17 +37,20 @@ export interface StructureMeta {
   unlockDiscovery: string;
 }
 
-export const M3_STRUCTURES: readonly StructureMeta[] = [
+export const M4_STRUCTURES: readonly StructureMeta[] = [
   { id: 'great_bell', name: 'Great Bell', shortName: 'Bell', unlockDiscovery: 'discovery.first_strike' },
   { id: 'mite_burrow', name: 'Mite Burrow', shortName: 'Mites', unlockDiscovery: 'discovery.mite_burrow' },
   { id: 'striker_arm', name: 'Striker Arm', shortName: 'Striker', unlockDiscovery: 'discovery.striker_arm' },
   { id: 'polishing_rig', name: 'Polishing Rig', shortName: 'Polish', unlockDiscovery: 'discovery.polishing_rig' },
   { id: 'tuning_hall', name: 'Tuning Hall', shortName: 'Tuning', unlockDiscovery: 'discovery.seal1_broken' },
   { id: 'listening_post', name: 'Listening Post', shortName: 'Listen', unlockDiscovery: 'discovery.seal1_broken' },
-  { id: 'pylon_workshop', name: 'Pylon Workshop', shortName: 'Pylons', unlockDiscovery: 'discovery.seal2_broken' }
+  { id: 'pylon_workshop', name: 'Pylon Workshop', shortName: 'Pylons', unlockDiscovery: 'discovery.seal2_broken' },
+  { id: 'scraper_den', name: 'Scraper Den', shortName: 'Scrapers', unlockDiscovery: 'discovery.first_moss' },
+  { id: 'forge', name: 'The Forge', shortName: 'Forge', unlockDiscovery: 'discovery.seal3_broken' }
 ];
 
-export const M2_STRUCTURES = M3_STRUCTURES.slice(0, 4);
+export const M3_STRUCTURES = M4_STRUCTURES.slice(0, 7);
+export const M2_STRUCTURES = M4_STRUCTURES.slice(0, 4);
 
 export interface UpgradeDisplayMeta {
   title: string;
@@ -228,6 +233,74 @@ export const UPGRADE_DISPLAY: Record<string, UpgradeDisplayMeta> = {
     title: 'Transposer',
     lockedHint: 'Pitch',
     formatStat: (s) => (s.isUnlocked('feature.pylon_transposer') ? 'Pitch Lock' : 'Passthrough')
+  },
+  'bell.twin_strike': {
+    title: 'Twin Strike',
+    lockedHint: 'Echo ×2',
+    formatStat: (s) => (s.isUnlocked('feature.twin_strike') ? '+60ms Echo' : 'Locked')
+  },
+  'mite.lichen_diet': {
+    title: 'Lichen Diet',
+    lockedHint: 'Lichen',
+    formatStat: (s) => `${Math.round(s.value('mite.speed'))} u/s · C${Math.round(s.value('mite.carry'))}`
+  },
+  'polish.moss_lacquer': {
+    title: 'Moss-proof Lacquer',
+    lockedHint: 'Lacquer',
+    formatStat: (s) => {
+      const lvl = Math.floor(s.value('moss.lacquer_level'));
+      return lvl > 0 ? `${Math.pow(2, lvl)}× slower` : 'None';
+    }
+  },
+  'listening.encore': {
+    title: 'Encore',
+    lockedHint: 'Extend',
+    formatStat: (s) => (s.isUnlocked('feature.crescendo_encore') ? '+0.25s/True' : 'Locked')
+  },
+  'scraper.training': {
+    title: 'Scraper Training',
+    lockedHint: 'Scrapers',
+    formatStat: (s) => (s.isUnlocked('feature.scraper_role') ? 'Scrapers On' : 'Locked')
+  },
+  'scraper.sharp_tools': {
+    title: 'Sharp Tools',
+    lockedHint: 'Speed',
+    formatStat: (s) => `${s.value('scraper.scrape_time').toFixed(2)}s / seg`
+  },
+  'scraper.moss_ward': {
+    title: 'Moss Ward',
+    lockedHint: 'Slow Moss',
+    formatStat: (s) => `Every ${Math.round(s.value('moss.spread_interval'))}s`
+  },
+  'scraper.verdant_scrapings': {
+    title: 'Verdant Scrapings',
+    lockedHint: 'Verdigris',
+    formatStat: (s) => (s.isUnlocked('feature.verdant_scrapings') ? '+5% Vg' : 'Locked')
+  },
+  'forge.bellows': {
+    title: 'Bellows',
+    lockedHint: 'Smelt',
+    formatStat: (s) => `${s.value('forge.smelt_rate').toFixed(2)}× smelt`
+  },
+  'forge.bright_bronze': {
+    title: 'Bright Bronze',
+    lockedHint: 'Secondary',
+    formatStat: (s) => `Sec ×${s.value('bell.secondary.a0_mult').toFixed(2)}`
+  },
+  'forge.cast_bell': {
+    title: 'Cast Secondary Bell',
+    lockedHint: 'Bells',
+    formatStat: (s) => `${Math.floor(s.value('forge.secondary_bells'))} / 4 Cast`
+  },
+  'forge.peal_loom': {
+    title: 'Peal Loom',
+    lockedHint: 'Sequencer',
+    formatStat: (s) => (s.isUnlocked('feature.peal_loom') ? '8-Step On' : 'Locked')
+  },
+  'forge.accent': {
+    title: 'Accent',
+    lockedHint: '1.5× Cell',
+    formatStat: (s) => (s.isUnlocked('feature.loom_accent') ? '1.5× Accent' : 'Locked')
   }
 };
 
@@ -250,7 +323,8 @@ export const TOUCHES_LABELS: Record<string, string> = {
   resonance: 'Resonance',
   economy: 'Economy',
   upper_chambers: 'Upper',
-  mirrors: 'Mirrors'
+  mirrors: 'Mirrors',
+  damper_moss: 'Damper Moss'
 };
 
 export function loadContentDB(): ContentDB {

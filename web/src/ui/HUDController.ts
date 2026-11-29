@@ -1,9 +1,10 @@
 import {
   DISCOVERY_CAPTIONS,
-  M3_STRUCTURES,
+  M4_STRUCTURES,
   TOUCHES_LABELS,
   UPGRADE_DISPLAY
 } from '../core/content';
+import { LOOM_CUSTOM_SLOTS, LOOM_STEPS, PEAL_PRESETS } from '../core/loomSystem';
 import { formatNumber } from '../core/numberFormat';
 import type { Simulation } from '../core/simulation';
 import { StatSheet } from '../core/statSheet';
@@ -12,7 +13,9 @@ import {
   canAfford,
   PITCH_ORDER,
   upgradeCostForLevel,
-  upgradeCurrencyForLevel
+  upgradeCurrencyForLevel,
+  upgradeSecondaryCostForLevel,
+  waveRadius
 } from '../core/types';
 import type { UserSettings } from '../persistence/SaveManager';
 import { SaveManager } from '../persistence/SaveManager';
@@ -31,7 +34,11 @@ const STRUCTURE_ICONS: Record<string, string> = {
   listening_post:
     '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M6.3 6.3a8 8 0 0 0 0 11.4"></path><path d="M17.7 6.3a8 8 0 0 1 0 11.4"></path></svg>',
   pylon_workshop:
-    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 20 12 12 22 4 12 12 2"></polygon><circle cx="12" cy="12" r="2"></circle></svg>'
+    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 20 12 12 22 4 12 12 2"></polygon><circle cx="12" cy="12" r="2"></circle></svg>',
+  scraper_den:
+    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 20 4"></path><path d="M15 4h5v5"></path><path d="M4 15v5h5"></path></svg>',
+  forge:
+    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18l-2 7H5l-2-7z"></path><path d="M7 17v3h10v-3"></path><path d="M12 3c1.5 2 2 3.5 0 5-2-1.5-1.5-3 0-5z"></path></svg>'
 };
 
 const CURRENCY_SHORT: Record<string, string> = {
@@ -53,14 +60,31 @@ const PITCH_LABEL: Record<Pitch, string> = {
   violet: 'Violet (A)'
 };
 
+const PITCH_HEX: Record<Pitch, string> = {
+  quartz: '#EDEFF5',
+  amber: '#F2A93B',
+  cobalt: '#3E6BF2',
+  verdigris: '#3FBF9A',
+  violet: '#A46BF2'
+};
+
 export interface HUDCallbacks {
   onBuyUpgrade: (upgradeID: string, count: BuyCount) => void;
-  onRetuneBell: (pitch: Pitch) => void;
-  onSetMiteRoles: (climbers: number) => void;
+  onRetuneBell: (bellID: number, pitch: Pitch) => void;
+  onSetMiteRoles: (climbers: number, scrapers: number) => void;
   onTogglePrismWall: (side: 'left' | 'right') => void;
   onSetStrikerOffset: (offset: number) => void;
   onConfigurePylon: (id: number, delay?: number, pitch?: Pitch | null) => void;
+  onFocusWorldY: (y: number) => void;
   onFocusPylon: (id: number) => void;
+  onSetSmeltRecipe: (pitchA: Pitch, pitchB: Pitch) => void;
+  onQueueSmelt: (count: BuyCount) => void;
+  onSetAutoSmelt: (enabled: boolean) => void;
+  onToggleLoomCell: (bellID: number, step: number, accentOnly?: boolean) => void;
+  onLoadPealPreset: (presetIndex: number) => void;
+  onSavePealSlot: (slotIndex: number) => void;
+  onLoadPealSlot: (slotIndex: number) => void;
+  onToggleLoom: (enabled: boolean) => void;
   onHighlightSystem: (tag: string) => void;
   onToggleSound: () => boolean;
   onSettingsChanged: (settings: UserSettings) => void;
@@ -80,6 +104,14 @@ export class HUDController {
   private readonly amberValue = document.getElementById('amber-value') as HTMLElement;
   private readonly cobaltItem = document.getElementById('cobalt-item') as HTMLElement;
   private readonly cobaltValue = document.getElementById('cobalt-value') as HTMLElement;
+  private readonly verdigrisItem = document.getElementById('verdigris-item') as HTMLElement;
+  private readonly verdigrisValue = document.getElementById('verdigris-value') as HTMLElement;
+  private readonly violetItem = document.getElementById('violet-item') as HTMLElement;
+  private readonly violetValue = document.getElementById('violet-value') as HTMLElement;
+  private readonly lichenItem = document.getElementById('lichen-item') as HTMLElement;
+  private readonly lichenValue = document.getElementById('lichen-value') as HTMLElement;
+  private readonly alloyItem = document.getElementById('alloy-item') as HTMLElement;
+  private readonly alloyValue = document.getElementById('alloy-value') as HTMLElement;
   private readonly miteBadge = document.getElementById('mite-badge') as HTMLElement;
   private readonly captionBanner = document.getElementById('caption-banner') as HTMLElement;
   private readonly sliceCompleteBadge = document.getElementById(
@@ -92,6 +124,18 @@ export class HUDController {
   private readonly btnClosePylonPopover = document.getElementById(
     'btn-close-pylon-popover'
   ) as HTMLButtonElement;
+
+  private readonly loomModal = document.getElementById('loom-modal') as HTMLElement;
+  private readonly btnCloseLoom = document.getElementById('btn-close-loom') as HTMLButtonElement;
+  private readonly toggleLoomEnabled = document.getElementById(
+    'toggle-loom-enabled'
+  ) as HTMLInputElement;
+  private readonly loomPreviewCanvas = document.getElementById(
+    'loom-preview-canvas'
+  ) as HTMLCanvasElement;
+  private readonly loomPresetsEl = document.getElementById('loom-presets') as HTMLElement;
+  private readonly loomGridEl = document.getElementById('loom-grid') as HTMLElement;
+  private readonly loomFooterEl = document.getElementById('loom-footer') as HTMLElement;
 
   private readonly structureDock = document.getElementById('structure-dock') as HTMLElement;
   private readonly dockStrip = document.getElementById('dock-strip') as HTMLElement;
@@ -126,6 +170,8 @@ export class HUDController {
   private openStructureID: string | null = null;
   private renderedSheetStructure: string | null = null;
   private activePylonPopoverID: number | null = null;
+  private loomOpen = false;
+  private loomAccentPaintMode = false;
   private buyCount: BuyCount = 'one';
   private settings: UserSettings;
   private lastDiscoveryShown: string | null = null;
@@ -139,6 +185,13 @@ export class HUDController {
 
     this.btnCloseSheet.addEventListener('click', () => this.closeSheet());
     this.btnClosePylonPopover.addEventListener('click', () => this.closePylonPopover());
+    this.btnCloseLoom.addEventListener('click', () => this.closeLoom());
+    this.loomModal.addEventListener('click', (e) => {
+      if (e.target === this.loomModal) this.closeLoom();
+    });
+    this.toggleLoomEnabled.addEventListener('change', () => {
+      this.callbacks.onToggleLoom(this.toggleLoomEnabled.checked);
+    });
 
     for (const btn of this.buyModeButtons) {
       btn.addEventListener('click', () => {
@@ -228,7 +281,7 @@ export class HUDController {
     }
     this.openStructureID = structureID;
     this.renderedSheetStructure = null;
-    const meta = M3_STRUCTURES.find((s) => s.id === structureID);
+    const meta = M4_STRUCTURES.find((s) => s.id === structureID);
     this.sheetTitle.textContent = meta?.name ?? structureID;
     this.structureSheet.classList.remove('hidden');
   }
@@ -238,6 +291,17 @@ export class HUDController {
     this.openStructureID = null;
     this.renderedSheetStructure = null;
     this.structureSheet.classList.add('hidden');
+  }
+
+  openLoom(sim: Simulation): void {
+    this.loomOpen = true;
+    this.loomModal.classList.remove('hidden');
+    this.renderLoomModal(sim);
+  }
+
+  closeLoom(): void {
+    this.loomOpen = false;
+    this.loomModal.classList.add('hidden');
   }
 
   openPylonPopover(pylonID: number, sim: Simulation): void {
@@ -295,22 +359,40 @@ export class HUDController {
     }
 
     this.currencyChip.classList.toggle('hidden', !hasStruck);
-    this.sliceCompleteBadge.classList.toggle('hidden', state.unlockedChambers < 4);
+    this.sliceCompleteBadge.classList.toggle('hidden', state.unlockedChambers < 6);
 
     if (hasStruck) {
       this.quartzValue.textContent = formatNumber(state.currencies.quartz, sci);
 
       const showAmber = state.unlockedChambers >= 2 || state.lifetimeCurrencies.amber > 0;
       this.amberItem.classList.toggle('hidden', !showAmber);
-      if (showAmber) {
-        this.amberValue.textContent = formatNumber(state.currencies.amber, sci);
-      }
+      if (showAmber) this.amberValue.textContent = formatNumber(state.currencies.amber, sci);
 
       const showCobalt = state.unlockedChambers >= 3 || state.lifetimeCurrencies.cobalt > 0;
       this.cobaltItem.classList.toggle('hidden', !showCobalt);
-      if (showCobalt) {
-        this.cobaltValue.textContent = formatNumber(state.currencies.cobalt, sci);
+      if (showCobalt) this.cobaltValue.textContent = formatNumber(state.currencies.cobalt, sci);
+
+      const showVerdigris = state.unlockedChambers >= 4 || state.lifetimeCurrencies.verdigris > 0;
+      this.verdigrisItem.classList.toggle('hidden', !showVerdigris);
+      if (showVerdigris) {
+        this.verdigrisValue.textContent = formatNumber(state.currencies.verdigris, sci);
       }
+
+      const showViolet = state.unlockedChambers >= 5 || state.lifetimeCurrencies.violet > 0;
+      this.violetItem.classList.toggle('hidden', !showViolet);
+      if (showViolet) this.violetValue.textContent = formatNumber(state.currencies.violet, sci);
+
+      const showLichen =
+        state.unlockedDiscoveries.includes('discovery.first_moss') ||
+        state.lifetimeCurrencies.lichen > 0;
+      this.lichenItem.classList.toggle('hidden', !showLichen);
+      if (showLichen) this.lichenValue.textContent = formatNumber(state.currencies.lichen, sci);
+
+      const showAlloy =
+        state.unlockedDiscoveries.includes('discovery.first_smelt') ||
+        state.lifetimeCurrencies.alloy > 0;
+      this.alloyItem.classList.toggle('hidden', !showAlloy);
+      if (showAlloy) this.alloyValue.textContent = formatNumber(state.currencies.alloy, sci);
 
       if (state.mites.length > 0) {
         this.miteBadge.classList.remove('hidden');
@@ -329,7 +411,7 @@ export class HUDController {
 
     // Update bottom Structure Dock
     let unlockedStructures = 0;
-    for (const struct of M3_STRUCTURES) {
+    for (const struct of M4_STRUCTURES) {
       const unlocked = state.unlockedDiscoveries.includes(struct.unlockDiscovery);
       let btn = this.dockButtons.get(struct.id);
       if (!unlocked) {
@@ -359,6 +441,9 @@ export class HUDController {
     if (this.openStructureID) {
       this.updateSheet(this.openStructureID, sim, sci);
     }
+    if (this.loomOpen) {
+      this.renderLoomModal(sim);
+    }
     if (this.activePylonPopoverID !== null) {
       if (!state.pylons.some((p) => p.id === this.activePylonPopoverID)) {
         this.closePylonPopover();
@@ -376,7 +461,11 @@ export class HUDController {
       if (level >= def.max) continue;
       const cost = upgradeCostForLevel(def, level);
       const curr = upgradeCurrencyForLevel(def, level);
-      if (canAfford(cost, state.currencies[curr] ?? 0)) {
+      const secondary = upgradeSecondaryCostForLevel(def, level);
+      const primaryOK = canAfford(cost, state.currencies[curr] ?? 0);
+      const secondaryOK =
+        !secondary || canAfford(secondary.amount, state.currencies[secondary.currency] ?? 0);
+      if (primaryOK && secondaryOK) {
         count += 1;
       }
     }
@@ -444,14 +533,24 @@ export class HUDController {
 
         const curr = upgradeCurrencyForLevel(def, level);
         const balance = state.currencies[curr] ?? 0;
-        const { totalCost, buyQty } = this.computeBatchCost(def, level, balance);
+        const secondary = upgradeSecondaryCostForLevel(def, level);
         const oneCost = upgradeCostForLevel(def, level);
-        const affordable = canAfford(oneCost, balance);
+        const primaryOK = canAfford(oneCost, balance);
+        const secondaryOK =
+          !secondary || canAfford(secondary.amount, state.currencies[secondary.currency] ?? 0);
+        const affordable = primaryOK && secondaryOK;
         const currLabel = CURRENCY_SHORT[curr] ?? curr;
-        const displayCost = buyQty > 1 ? totalCost : oneCost;
-        const qtySuffix = buyQty > 1 ? ` (×${buyQty})` : '';
 
-        buyBtn.textContent = `${formatNumber(displayCost, sci)} ${currLabel}${qtySuffix}`;
+        if (secondary) {
+          const secLabel = CURRENCY_SHORT[secondary.currency] ?? secondary.currency;
+          buyBtn.textContent = `${formatNumber(oneCost, sci)} ${currLabel} + ${formatNumber(secondary.amount, sci)} ${secLabel}`;
+        } else {
+          const { totalCost, buyQty } = this.computeBatchCost(def, level, balance);
+          const displayCost = buyQty > 1 ? totalCost : oneCost;
+          const qtySuffix = buyQty > 1 ? ` (×${buyQty})` : '';
+          buyBtn.textContent = `${formatNumber(displayCost, sci)} ${currLabel}${qtySuffix}`;
+        }
+
         buyBtn.disabled = !affordable;
         buyBtn.classList.toggle('affordable', affordable);
         row.classList.toggle('affordable', affordable);
@@ -463,6 +562,7 @@ export class HUDController {
     const state = sim.snapshot;
     this.sheetControls.innerHTML = '';
     this.sheetControls.classList.add('hidden');
+    const maxPitches = Math.min(state.unlockedChambers, PITCH_ORDER.length);
 
     if (structureID === 'tuning_hall') {
       this.sheetControls.classList.remove('hidden');
@@ -475,14 +575,13 @@ export class HUDController {
           : 'Great Bell Pitch';
       const group = document.createElement('div');
       group.className = 'ctrl-btn-group';
-      const maxPitches = Math.min(state.unlockedChambers, 3);
       for (let i = 0; i < maxPitches; i++) {
         const pitch = PITCH_ORDER[i];
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `ctrl-pill ${state.greatBellPitch === pitch ? 'active' : ''}`;
         btn.textContent = PITCH_LABEL[pitch];
-        btn.addEventListener('click', () => this.callbacks.onRetuneBell(pitch));
+        btn.addEventListener('click', () => this.callbacks.onRetuneBell(0, pitch));
         group.appendChild(btn);
       }
       row.append(label, group);
@@ -496,7 +595,9 @@ export class HUDController {
       const totalRate =
         ls.shardsPerSecByPitch.quartz +
         ls.shardsPerSecByPitch.amber +
-        ls.shardsPerSecByPitch.cobalt;
+        ls.shardsPerSecByPitch.cobalt +
+        ls.shardsPerSecByPitch.verdigris +
+        ls.shardsPerSecByPitch.violet;
       const tiles: Array<[string, string]> = [
         ['Shards / s', formatNumber(totalRate, sci)],
         ['Hum Yield', `×${(1 + state.humLevel * sim.stats.value('hum.max_yield_bonus')).toFixed(2)}`],
@@ -517,26 +618,176 @@ export class HUDController {
         grid.appendChild(tile);
       }
       this.sheetControls.appendChild(grid);
-    } else if (structureID === 'mite_burrow' && sim.stats.isUnlocked('feature.climber_role')) {
+    } else if (
+      structureID === 'mite_burrow' &&
+      (sim.stats.isUnlocked('feature.climber_role') || sim.stats.isUnlocked('feature.scraper_role'))
+    ) {
       this.sheetControls.classList.remove('hidden');
       const total = state.mites.length;
       const climbers = state.mites.filter((m) => m.role === 'climber').length;
-      const carriers = total - climbers;
+      const scrapers = state.mites.filter((m) => m.role === 'scraper').length;
+      const carriers = Math.max(0, total - climbers - scrapers);
+
+      if (sim.stats.isUnlocked('feature.climber_role')) {
+        const row = document.createElement('div');
+        row.className = 'ctrl-row';
+        const label = document.createElement('span');
+        label.textContent = `Carriers ${carriers} · Climbers ${climbers}`;
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.className = 'ctrl-slider';
+        slider.min = '0';
+        slider.max = String(total);
+        slider.value = String(climbers);
+        slider.addEventListener('input', () => {
+          const nextClimbers = Number(slider.value);
+          const nextScrapers = Math.min(scrapers, Math.max(0, total - nextClimbers));
+          this.callbacks.onSetMiteRoles(nextClimbers, nextScrapers);
+        });
+        row.append(label, slider);
+        this.sheetControls.appendChild(row);
+      }
+
+      if (sim.stats.isUnlocked('feature.scraper_role')) {
+        const row = document.createElement('div');
+        row.className = 'ctrl-row';
+        const label = document.createElement('span');
+        label.textContent = `Scrapers ${scrapers} (Moss ${state.mossSegments.length})`;
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.className = 'ctrl-slider';
+        slider.min = '0';
+        slider.max = String(Math.max(0, total - climbers));
+        slider.value = String(scrapers);
+        slider.addEventListener('input', () => {
+          this.callbacks.onSetMiteRoles(climbers, Number(slider.value));
+        });
+        row.append(label, slider);
+        this.sheetControls.appendChild(row);
+      }
+    } else if (structureID === 'scraper_den') {
+      this.sheetControls.classList.remove('hidden');
+      const scrapers = state.mites.filter((m) => m.role === 'scraper').length;
       const row = document.createElement('div');
       row.className = 'ctrl-row';
-      const label = document.createElement('span');
-      label.textContent = `Carriers ${carriers} · Climbers ${climbers}`;
-      const slider = document.createElement('input');
-      slider.type = 'range';
-      slider.className = 'ctrl-slider';
-      slider.min = '0';
-      slider.max = String(total);
-      slider.value = String(climbers);
-      slider.addEventListener('input', () => {
-        this.callbacks.onSetMiteRoles(Number(slider.value));
-      });
-      row.append(label, slider);
+      row.textContent = `Active Moss: ${state.mossSegments.length} segs · Assigned Scrapers: ${scrapers} · Next spread: ${Math.max(0, Math.ceil(state.mossSpreadTimer))}s`;
       this.sheetControls.appendChild(row);
+    } else if (structureID === 'forge') {
+      this.sheetControls.classList.remove('hidden');
+      const forge = state.forge;
+
+      // Smelt Recipe Pitch A & B
+      const rowA = document.createElement('div');
+      rowA.className = 'ctrl-row';
+      const labelA = document.createElement('span');
+      labelA.textContent = 'Smelt A (100)';
+      const grpA = document.createElement('div');
+      grpA.className = 'ctrl-btn-group';
+      for (let i = 0; i < maxPitches; i++) {
+        const p = PITCH_ORDER[i];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `ctrl-pill ${forge.smeltPitchA === p ? 'active' : ''}`;
+        btn.textContent = CURRENCY_SHORT[p];
+        btn.disabled = p === forge.smeltPitchB;
+        btn.addEventListener('click', () => this.callbacks.onSetSmeltRecipe(p, forge.smeltPitchB));
+        grpA.appendChild(btn);
+      }
+      rowA.append(labelA, grpA);
+      this.sheetControls.appendChild(rowA);
+
+      const rowB = document.createElement('div');
+      rowB.className = 'ctrl-row';
+      const labelB = document.createElement('span');
+      labelB.textContent = 'Smelt B (100)';
+      const grpB = document.createElement('div');
+      grpB.className = 'ctrl-btn-group';
+      for (let i = 0; i < maxPitches; i++) {
+        const p = PITCH_ORDER[i];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `ctrl-pill ${forge.smeltPitchB === p ? 'active' : ''}`;
+        btn.textContent = CURRENCY_SHORT[p];
+        btn.disabled = p === forge.smeltPitchA;
+        btn.addEventListener('click', () => this.callbacks.onSetSmeltRecipe(forge.smeltPitchA, p));
+        grpB.appendChild(btn);
+      }
+      rowB.append(labelB, grpB);
+      this.sheetControls.appendChild(rowB);
+
+      // Queue buttons + Auto-smelt
+      const qRow = document.createElement('div');
+      qRow.className = 'ctrl-row';
+      const qLabel = document.createElement('span');
+      qLabel.textContent = `Queue: ${forge.smeltQueue} Al`;
+      const qGrp = document.createElement('div');
+      qGrp.className = 'ctrl-btn-group';
+      for (const [cnt, txt] of [
+        ['one', '+1 Al'],
+        ['ten', '+10 Al'],
+        ['max', 'Max']
+      ] as Array<[BuyCount, string]>) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ctrl-pill';
+        btn.textContent = txt;
+        btn.addEventListener('click', () => this.callbacks.onQueueSmelt(cnt));
+        qGrp.appendChild(btn);
+      }
+      const autoBtn = document.createElement('button');
+      autoBtn.type = 'button';
+      autoBtn.className = `ctrl-pill ${forge.autoSmelt ? 'active' : ''}`;
+      autoBtn.textContent = forge.autoSmelt ? 'Auto On' : 'Auto Off';
+      autoBtn.addEventListener('click', () => this.callbacks.onSetAutoSmelt(!forge.autoSmelt));
+      qGrp.appendChild(autoBtn);
+      qRow.append(qLabel, qGrp);
+      this.sheetControls.appendChild(qRow);
+
+      // Smelt progress bar
+      const track = document.createElement('div');
+      track.className = 'smelt-progress-track';
+      const fill = document.createElement('div');
+      fill.className = 'smelt-progress-fill';
+      fill.style.width = `${Math.round(Math.min(Math.max(forge.smeltProgress, 0), 1) * 100)}%`;
+      track.appendChild(fill);
+      this.sheetControls.appendChild(track);
+
+      // Cast Secondary Bells retune rows
+      for (const bell of state.secondaryBells) {
+        const bRow = document.createElement('div');
+        bRow.className = 'ctrl-row';
+        const bLabel = document.createElement('button');
+        bLabel.type = 'button';
+        bLabel.className = 'ctrl-pill';
+        bLabel.textContent = `Bell #${bell.id}`;
+        bLabel.addEventListener('click', () => this.callbacks.onFocusWorldY(bell.position.y));
+        const bGrp = document.createElement('div');
+        bGrp.className = 'ctrl-btn-group';
+        for (let i = 0; i < maxPitches; i++) {
+          const p = PITCH_ORDER[i];
+          const pBtn = document.createElement('button');
+          pBtn.type = 'button';
+          pBtn.className = `ctrl-pill ${bell.pitch === p ? 'active' : ''}`;
+          pBtn.textContent = CURRENCY_SHORT[p];
+          pBtn.addEventListener('click', () => this.callbacks.onRetuneBell(bell.id, p));
+          bGrp.appendChild(pBtn);
+        }
+        bRow.append(bLabel, bGrp);
+        this.sheetControls.appendChild(bRow);
+      }
+
+      // Peal Loom button once unlocked
+      if (sim.stats.isUnlocked('feature.peal_loom')) {
+        const lRow = document.createElement('div');
+        lRow.className = 'ctrl-row';
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'action-btn';
+        openBtn.textContent = `Open Peal Loom (${state.loom.pattern.name})`;
+        openBtn.addEventListener('click', () => this.openLoom(sim));
+        lRow.appendChild(openBtn);
+        this.sheetControls.appendChild(lRow);
+      }
     } else if (structureID === 'polishing_rig' && sim.stats.value('wall.prism_slots') >= 1) {
       this.sheetControls.classList.remove('hidden');
       const row = document.createElement('div');
@@ -597,6 +848,143 @@ export class HUDController {
     }
   }
 
+  private renderLoomModal(sim: Simulation): void {
+    const state = sim.snapshot;
+    const loom = state.loom;
+    this.toggleLoomEnabled.checked = loom.enabled;
+
+    this.renderLoomPreview(sim);
+
+    // Presets
+    this.loomPresetsEl.innerHTML = '';
+    for (let i = 0; i < PEAL_PRESETS.length; i++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ctrl-pill ${loom.activePresetIndex === i ? 'active' : ''}`;
+      btn.textContent = PEAL_PRESETS[i].name;
+      btn.addEventListener('click', () => this.callbacks.onLoadPealPreset(i));
+      this.loomPresetsEl.appendChild(btn);
+    }
+
+    // 8-step x N-bell Grid
+    this.loomGridEl.innerHTML = '';
+    const bellRows: Array<{ id: number; label: string; pitch: Pitch }> = [
+      { id: 0, label: `Great (${CURRENCY_SHORT[state.greatBellPitch]})`, pitch: state.greatBellPitch },
+      ...state.secondaryBells.map((b) => ({
+        id: b.id,
+        label: `Bell #${b.id} (${CURRENCY_SHORT[b.pitch]})`,
+        pitch: b.pitch
+      }))
+    ];
+
+    const playheadStep = (loom.currentStep + LOOM_STEPS - 1) % LOOM_STEPS;
+    for (const rowMeta of bellRows) {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'loom-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'loom-row-label';
+      lbl.style.color = PITCH_HEX[rowMeta.pitch];
+      lbl.textContent = rowMeta.label;
+      rowEl.appendChild(lbl);
+
+      const cells = loom.pattern.rows[rowMeta.id] ?? [];
+      for (let s = 0; s < LOOM_STEPS; s++) {
+        const cell = cells[s];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'loom-cell';
+        if (s % 4 === 0) btn.classList.add('beat');
+        if (cell?.active) {
+          btn.classList.add('active');
+          btn.style.background = PITCH_HEX[rowMeta.pitch];
+        }
+        if (cell?.accent) btn.classList.add('accent');
+        if (loom.enabled && s === playheadStep) btn.classList.add('playhead');
+        btn.setAttribute('aria-label', `${rowMeta.label} step ${s + 1}`);
+        btn.addEventListener('click', () => {
+          this.callbacks.onToggleLoomCell(rowMeta.id, s, this.loomAccentPaintMode);
+        });
+        rowEl.appendChild(btn);
+      }
+      this.loomGridEl.appendChild(rowEl);
+    }
+
+    // Footer: Accent paint mode + 3 Custom Save/Load slots
+    this.loomFooterEl.innerHTML = '';
+    if (sim.stats.isUnlocked('feature.loom_accent')) {
+      const accBtn = document.createElement('button');
+      accBtn.type = 'button';
+      accBtn.className = `ctrl-pill ${this.loomAccentPaintMode ? 'active' : ''}`;
+      accBtn.textContent = this.loomAccentPaintMode ? 'Accent Mode: ON' : 'Accent Mode';
+      accBtn.addEventListener('click', () => {
+        this.loomAccentPaintMode = !this.loomAccentPaintMode;
+        this.renderLoomModal(sim);
+      });
+      this.loomFooterEl.appendChild(accBtn);
+    }
+
+    const slotGrp = document.createElement('div');
+    slotGrp.className = 'ctrl-btn-group';
+    for (let slot = 0; slot < LOOM_CUSTOM_SLOTS; slot++) {
+      const hasSaved = Boolean(loom.customSlots[slot]);
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'ctrl-pill';
+      saveBtn.textContent = `Save ${slot + 1}`;
+      saveBtn.addEventListener('click', () => this.callbacks.onSavePealSlot(slot));
+      slotGrp.appendChild(saveBtn);
+
+      if (hasSaved) {
+        const loadBtn = document.createElement('button');
+        loadBtn.type = 'button';
+        loadBtn.className = 'ctrl-pill active';
+        loadBtn.textContent = `Load ${slot + 1}`;
+        loadBtn.addEventListener('click', () => this.callbacks.onLoadPealSlot(slot));
+        slotGrp.appendChild(loadBtn);
+      }
+    }
+    this.loomFooterEl.appendChild(slotGrp);
+  }
+
+  private renderLoomPreview(sim: Simulation): void {
+    const ctx = this.loomPreviewCanvas.getContext('2d');
+    if (!ctx) return;
+    const w = this.loomPreviewCanvas.width;
+    const h = this.loomPreviewCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const worldW = sim.content.constants.world.width;
+    const maxY = Math.max(1, sim.snapshot.unlockedChambers) * sim.content.constants.world.chamberHeight;
+    const sx = w / worldW;
+    const sy = h / maxY;
+
+    // Draw miniature rings of live active waves
+    const dt = 1 / 60;
+    for (const wave of sim.activeWaves) {
+      const age = Math.max(0, (sim.snapshot.tick - wave.birthTick) * dt);
+      const r = waveRadius(wave, age);
+      ctx.beginPath();
+      ctx.ellipse(wave.origin.x * sx, h - wave.origin.y * sy, r * sx, r * sy, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = PITCH_HEX[wave.pitch];
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Draw bell dots
+    const bells = [
+      { x: sim.content.constants.world.bellX, y: 0, pitch: sim.snapshot.greatBellPitch },
+      ...sim.snapshot.secondaryBells.map((b) => ({ x: b.position.x, y: b.position.y, pitch: b.pitch }))
+    ];
+    for (const b of bells) {
+      ctx.beginPath();
+      ctx.arc(b.x * sx, h - Math.max(4, b.y * sy), 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = PITCH_HEX[b.pitch];
+      ctx.fill();
+    }
+  }
+
   private renderPylonPopover(sim: Simulation): void {
     const id = this.activePylonPopoverID;
     if (id === null) return;
@@ -649,7 +1037,7 @@ export class HUDController {
       group.className = 'ctrl-btn-group';
 
       const options: Array<Pitch | null> = [null];
-      const maxPitches = Math.min(sim.snapshot.unlockedChambers, 3);
+      const maxPitches = Math.min(sim.snapshot.unlockedChambers, PITCH_ORDER.length);
       for (let i = 0; i < maxPitches; i++) options.push(PITCH_ORDER[i]);
 
       for (const opt of options) {

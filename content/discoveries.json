@@ -8,8 +8,10 @@
     { "id": "discovery.seal1_broken", "captionKey": "discovery.seal1_broken.caption" },
     { "id": "discovery.first_crescendo", "captionKey": "discovery.first_crescendo.caption" },
     { "id": "discovery.seal2_broken", "captionKey": "discovery.seal2_broken.caption" },
+    { "id": "discovery.seal3_broken", "captionKey": "discovery.seal3_broken.caption" },
     { "id": "discovery.first_moss", "captionKey": "discovery.first_moss.caption" },
     { "id": "discovery.first_smelt", "captionKey": "discovery.first_smelt.caption" },
+    { "id": "discovery.seal4_broken", "captionKey": "discovery.seal4_broken.caption" },
     { "id": "discovery.seal5_broken", "captionKey": "discovery.seal5_broken.caption" },
     { "id": "discovery.lid_broken", "captionKey": "discovery.lid_broken.caption" }
   ]

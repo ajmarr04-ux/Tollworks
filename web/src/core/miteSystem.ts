@@ -1,3 +1,5 @@
+import { shardYieldMultiplier } from './humSystem';
+import { parseMossKey } from './mossSystem';
 import type { LedgeGeometry } from './shardSystem';
 import { binTotalValue, getUnlockedLedges } from './shardSystem';
 import type { StatSheet } from './statSheet';
@@ -28,7 +30,9 @@ export function syncMiteCount(state: GameState, stats: StatSheet, constants: Con
       carriedAmount: 0,
       stunRemaining: 0,
       walkPhase: 0,
-      targetLedgeID: null
+      targetLedgeID: null,
+      targetMossKey: null,
+      scrapeProgress: 0
     });
   }
   if (state.mites.length > target) {
@@ -77,6 +81,13 @@ export function applyMiteRoles(state: GameState, stats: StatSheet): void {
       if (desiredRole === 'carrier') {
         mite.targetLedgeID = null;
       }
+      if (desiredRole !== 'scraper') {
+        mite.targetMossKey = null;
+        mite.scrapeProgress = 0;
+        if (mite.state === 'scraping') {
+          mite.state = mite.carriedAmount > 0 ? 'returning' : 'seeking';
+        }
+      }
     }
   }
 }
@@ -116,6 +127,19 @@ export class MiteSystem {
 
       if (mite.role === 'climber') {
         this.stepClimber(mite, state, constants, ledges, speed * dt, carryCap, leftBankX, rightBankX, events);
+      } else if (mite.role === 'scraper') {
+        this.stepScraper(
+          mite,
+          state,
+          stats,
+          content,
+          speed * dt,
+          dt,
+          carryCap,
+          leftBankX,
+          rightBankX,
+          events
+        );
       } else {
         this.stepCarrier(mite, state, constants, speed * dt, carryCap, leftBankX, rightBankX, events);
       }
@@ -240,6 +264,141 @@ export class MiteSystem {
         mite.targetLedgeID = null;
       }
     }
+  }
+
+  private stepScraper(
+    mite: MiteState,
+    state: GameState,
+    stats: StatSheet,
+    content: ContentDB,
+    maxStep: number,
+    dt: number,
+    carryCap: number,
+    leftBankX: number,
+    rightBankX: number,
+    events: GameEvent[]
+  ): void {
+    const constants = content.constants;
+    const worldW = constants.world.width;
+    const segH = constants.moss.segmentHeight;
+
+    // If carrying a floor shard from fallback Carrier duty, finish banking it first
+    if (mite.state === 'returning' && mite.carriedAmount > 0) {
+      this.stepCarrier(mite, state, constants, maxStep, carryCap, leftBankX, rightBankX, events);
+      return;
+    }
+
+    if (state.mossSegments.length === 0) {
+      mite.targetMossKey = null;
+      mite.scrapeProgress = 0;
+      if (mite.state === 'scraping') mite.state = 'seeking';
+      this.stepCarrier(mite, state, constants, maxStep, carryCap, leftBankX, rightBankX, events);
+      return;
+    }
+
+    // Validate current moss target or acquire a new one
+    if (!mite.targetMossKey || !state.mossSegments.includes(mite.targetMossKey)) {
+      mite.targetMossKey = this.findBestMossSegment(mite, state, segH);
+      mite.scrapeProgress = 0;
+      if (mite.state === 'scraping') mite.state = 'seeking';
+    }
+
+    const targetKey = mite.targetMossKey;
+    const parsed = targetKey ? parseMossKey(targetKey) : null;
+    if (!targetKey || !parsed) {
+      this.stepCarrier(mite, state, constants, maxStep, carryCap, leftBankX, rightBankX, events);
+      return;
+    }
+
+    const wallX = parsed.side === 'left' ? 6 : worldW - 6;
+    const targetY = (parsed.index + 0.5) * segH;
+
+    // 1. Travel to the target wall and climb vertically to the mossy segment
+    if (Math.abs(mite.x - wallX) > 1.0 || Math.abs(mite.y - targetY) > 1.0) {
+      mite.state = 'seeking';
+      if (mite.y > 0 && Math.abs(mite.x - wallX) > 12) {
+        const curWallX = mite.x < worldW * 0.5 ? 6 : worldW - 6;
+        if (this.moveX(mite, curWallX, maxStep)) {
+          this.moveY(mite, 0, maxStep);
+        }
+        return;
+      }
+      if (this.moveX(mite, wallX, maxStep)) {
+        this.moveY(mite, targetY, maxStep);
+      }
+      return;
+    }
+
+    // 2. Scrape the mossy segment
+    mite.state = 'scraping';
+    const scrapeTime = Math.max(stats.value('scraper.scrape_time'), constants.moss.minScrapeTime);
+    mite.scrapeProgress += dt / scrapeTime;
+    mite.walkPhase = (mite.walkPhase + 0.22) % 1;
+
+    if (mite.scrapeProgress >= 1 - 1e-9) {
+      const segIdx = state.mossSegments.indexOf(targetKey);
+      if (segIdx !== -1) {
+        state.mossSegments.splice(segIdx, 1);
+
+        const lichenGain = constants.moss.lichenPerSegment;
+        state.currencies.lichen = (state.currencies.lichen ?? 0) + lichenGain;
+        state.lifetimeCurrencies.lichen = (state.lifetimeCurrencies.lichen ?? 0) + lichenGain;
+
+        let verdigrisBonus = 0;
+        if (stats.isUnlocked('feature.verdant_scrapings')) {
+          const ch4 = content.chambers.find((c) => c.index === 4);
+          const baseYield = ch4?.plainShardYield ?? 6.0;
+          verdigrisBonus =
+            baseYield * constants.moss.verdantYieldRatio * shardYieldMultiplier(state, stats);
+          if (verdigrisBonus > 0) {
+            state.currencies.verdigris = (state.currencies.verdigris ?? 0) + verdigrisBonus;
+            state.lifetimeCurrencies.verdigris =
+              (state.lifetimeCurrencies.verdigris ?? 0) + verdigrisBonus;
+            events.push({ type: 'shardsBanked', pitch: 'verdigris', amount: verdigrisBonus });
+          }
+        }
+
+        events.push({
+          type: 'mossScraped',
+          segment: targetKey,
+          lichen: lichenGain,
+          verdigrisBonus
+        });
+      }
+
+      mite.targetMossKey = null;
+      mite.scrapeProgress = 0;
+      mite.state = 'seeking';
+    }
+  }
+
+  private findBestMossSegment(
+    mite: MiteState,
+    state: GameState,
+    segH: number
+  ): string | null {
+    const claimed = new Set<string>();
+    for (const other of state.mites) {
+      if (other.id !== mite.id && other.role === 'scraper' && other.targetMossKey) {
+        claimed.add(other.targetMossKey);
+      }
+    }
+
+    let bestKey: string | null = null;
+    let bestScore = Infinity;
+
+    for (const key of state.mossSegments) {
+      const parsed = parseMossKey(key);
+      if (!parsed) continue;
+      const segY = (parsed.index + 0.5) * segH;
+      const isClaimedPenalty = claimed.has(key) ? 5000 : 0;
+      const dist = Math.abs(segY - mite.y) + isClaimedPenalty;
+      if (dist < bestScore) {
+        bestScore = dist;
+        bestKey = key;
+      }
+    }
+    return bestKey;
   }
 
   private bankMiteLoad(mite: MiteState, state: GameState, events: GameEvent[]): void {

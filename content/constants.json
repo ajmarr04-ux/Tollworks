@@ -62,7 +62,8 @@
     "trueStrikeHumBonus": 0.05,
     "baseTrueStrikeMultiplier": 3.0,
     "tirelessIdleSeconds": 60.0,
-    "tirelessTempoMultiplier": 1.3
+    "tirelessTempoMultiplier": 1.3,
+    "twinStrikeDelay": 0.06
   },
   "tuning": {
     "retuneDullDuration": 3.0,
@@ -79,7 +80,8 @@
     "minCrescendoCooldown": 40.0,
     "crescendoAmplitudeMultiplier": 2.0,
     "crescendoDecayMultiplier": 0.5,
-    "crescendoGammaBonus": 0.3
+    "crescendoGammaBonus": 0.3,
+    "encoreExtensionSeconds": 0.25
   },
   "pylons": {
     "baseDelay": 0.3,
@@ -89,6 +91,38 @@
     "maxGain": 1.24,
     "radius": 16.0,
     "apertureBandHalfHeight": 36.0
+  },
+  "moss": {
+    "segmentHeight": 40.0,
+    "baseSpreadInterval": 45.0,
+    "initialSpreadDelay": 12.0,
+    "baseScrapeTime": 3.0,
+    "minScrapeTime": 0.5,
+    "lichenPerSegment": 1.0,
+    "verdantYieldRatio": 0.05,
+    "lacquerSlowMultiplier": 0.5,
+    "seedSegments": [
+      { "side": "left", "index": 54 },
+      { "side": "right", "index": 58 },
+      { "side": "left", "index": 64 }
+    ]
+  },
+  "forge": {
+    "smeltInputPerColor": 100.0,
+    "baseSmeltDuration": 4.0,
+    "secondaryBellBaseRatio": 0.5,
+    "secondarySockets": [
+      { "id": 1, "x": 100.0, "y": 0.0, "label": "Floor Left", "defaultPitch": "amber" },
+      { "id": 2, "x": 290.0, "y": 0.0, "label": "Floor Right", "defaultPitch": "cobalt" },
+      { "id": 3, "x": 45.0, "y": 920.0, "label": "Ch.2 Left Ledge", "defaultPitch": "verdigris", "ledgeID": 20 },
+      { "id": 4, "x": 345.0, "y": 1840.0, "label": "Ch.3 Right Ledge", "defaultPitch": "violet", "ledgeID": 31 }
+    ]
+  },
+  "loom": {
+    "steps": 8,
+    "stepsPerBeat": 4,
+    "accentAmplitudeMultiplier": 1.5,
+    "accentHumCost": 0.02
   },
   "offline": {
     "capSeconds": 43200.0,

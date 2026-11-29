@@ -1,11 +1,30 @@
 import {
   applyCrystalStrain,
   ensureUnlockedChamberCrystals,
+  handleHollowBurst,
   seedChamber1Crystals,
   stepCrystalRegrow
 } from './crystalSystem';
+import {
+  computeSecondaryBellA0,
+  createDefaultForgeState,
+  ForgeSystem,
+  queueSmelt,
+  setSmeltRecipe,
+  syncSecondaryBells
+} from './forgeSystem';
 import { HumSystem } from './humSystem';
+import {
+  clonePealPattern,
+  createDefaultLoomState,
+  loadPealPreset,
+  loadPealSlot,
+  savePealSlot,
+  tickPealLoom,
+  toggleLoomCell
+} from './loomSystem';
 import { MiteSystem, setMiteRoles, syncMiteCount } from './miteSystem';
+import { MossSystem } from './mossSystem';
 import {
   configurePylon,
   placePylon,
@@ -39,7 +58,8 @@ import {
   CURRENT_SCHEMA_VERSION,
   PITCH_ORDER,
   upgradeCostForLevel,
-  upgradeCurrencyForLevel
+  upgradeCurrencyForLevel,
+  upgradeSecondaryCostForLevel
 } from './types';
 import { WaveSystem } from './waveSystem';
 
@@ -86,7 +106,14 @@ export function createInitialGameState(content: ContentDB, seed: bigint | number
       offbeatOffset: 0.5,
       offbeatFiredThisCycle: false
     },
-    pylons: []
+    pylons: [],
+    mossSegments: [],
+    mossSeeded: false,
+    mossSpreadTimer: 0,
+    forge: createDefaultForgeState(),
+    secondaryBells: [],
+    loom: createDefaultLoomState(),
+    pendingBellEchoes: []
   };
 }
 
@@ -106,6 +133,8 @@ export class Simulation {
   private readonly miteSystem = new MiteSystem();
   private readonly humSystem = new HumSystem();
   private readonly pylonSystem = new PylonSystem();
+  private readonly mossSystem = new MossSystem();
+  private readonly forgeSystem = new ForgeSystem();
 
   constructor(content: ContentDB, state?: GameState) {
     this.content = content;
@@ -127,6 +156,7 @@ export class Simulation {
     }
     syncMiteCount(this.state, this.cachedStats, content.constants);
     syncPylonCount(this.state, this.cachedStats, content);
+    syncSecondaryBells(this.state, this.cachedStats, content);
   }
 
   private normalizeState(): void {
@@ -141,9 +171,14 @@ export class Simulation {
     if (!this.state.ledgePiles) this.state.ledgePiles = {};
     if (!this.state.miteRoleTargets) this.state.miteRoleTargets = { climber: 0, scraper: 0 };
     if (!this.state.pylons) this.state.pylons = [];
+    for (const c of this.state.crystals) {
+      if (typeof c.charge !== 'number') c.charge = 0;
+    }
     for (const m of this.state.mites) {
       if (typeof m.y !== 'number') m.y = 0;
       if (m.targetLedgeID === undefined) m.targetLedgeID = null;
+      if (m.targetMossKey === undefined) m.targetMossKey = null;
+      if (typeof m.scrapeProgress !== 'number') m.scrapeProgress = 0;
     }
     if (typeof this.state.striker.offbeatOffset !== 'number') {
       this.state.striker.offbeatOffset = 0.5;
@@ -151,6 +186,13 @@ export class Simulation {
     if (typeof this.state.striker.offbeatFiredThisCycle !== 'boolean') {
       this.state.striker.offbeatFiredThisCycle = false;
     }
+    if (!Array.isArray(this.state.mossSegments)) this.state.mossSegments = [];
+    if (typeof this.state.mossSeeded !== 'boolean') this.state.mossSeeded = false;
+    if (typeof this.state.mossSpreadTimer !== 'number') this.state.mossSpreadTimer = 0;
+    if (!this.state.forge) this.state.forge = createDefaultForgeState();
+    if (!Array.isArray(this.state.secondaryBells)) this.state.secondaryBells = [];
+    if (!this.state.loom) this.state.loom = createDefaultLoomState();
+    if (!Array.isArray(this.state.pendingBellEchoes)) this.state.pendingBellEchoes = [];
   }
 
   get snapshot(): GameState {
@@ -198,8 +240,48 @@ export class Simulation {
       this.state.retuneDullRemaining = Math.max(0, this.state.retuneDullRemaining - dt);
     }
 
-    if (tickStriker(this.state, this.cachedStats, this.content.constants, dt, events)) {
+    // Twin Strike delayed echo waves (Spec Section 5.1: 0.06 s after True Strike)
+    if (this.state.pendingBellEchoes.length > 0) {
+      const remainingEchoes = [];
+      for (const echo of this.state.pendingBellEchoes) {
+        echo.remaining -= dt;
+        if (echo.remaining <= 1e-9) {
+          this.waveSystem.spawnWave(
+            { x: this.content.constants.world.bellX, y: 0 },
+            echo.a0,
+            echo.pitch,
+            'bell',
+            this.state,
+            this.cachedStats,
+            this.content,
+            events,
+            dt,
+            0,
+            0
+          );
+        } else {
+          remainingEchoes.push(echo);
+        }
+      }
+      this.state.pendingBellEchoes = remainingEchoes;
+    }
+
+    // Peal Loom sequencer (when unlocked & enabled) or Striker Arm
+    if (this.cachedStats.isUnlocked('feature.peal_loom') && this.state.loom.enabled) {
+      const loomStrikes = tickPealLoom(this.state, this.cachedStats, this.content, dt, events);
+      for (const s of loomStrikes) {
+        if (s.bellID === 0) {
+          this.spawnGreatBellWave(s.amplitudeMultiplier, events);
+        } else {
+          this.spawnSecondaryBellWave(s.bellID, s.amplitudeMultiplier, events);
+        }
+      }
+    } else if (tickStriker(this.state, this.cachedStats, this.content.constants, dt, events)) {
       this.spawnGreatBellWave(1.0, events);
+      // D-016: before Peal Loom unlocks, cast secondary bells strike alongside the Striker beat
+      for (const bell of this.state.secondaryBells) {
+        this.spawnSecondaryBellWave(bell.id, 1.0, events);
+      }
     }
 
     // Pylon relay absorption & delayed emissions
@@ -228,8 +310,8 @@ export class Simulation {
       );
     }
 
-    // Wave -> crystal hits + immediate Mirror crystal reflections
-    const { applications: strainHits, mirrorEmissions } = this.waveSystem.step(
+    // Wave -> crystal hits + immediate Mirror reflections + Hollow bursts
+    const { applications: strainHits, mirrorEmissions, hollowBursts } = this.waveSystem.step(
       this.state,
       this.cachedStats,
       this.content,
@@ -252,6 +334,32 @@ export class Simulation {
       );
       if (spawned) {
         events.push({ type: 'mirrorReflected', crystalID: m.crystalID, pitch: m.pitch });
+      }
+    }
+
+    for (const burst of hollowBursts) {
+      this.waveSystem.spawnWave(
+        burst.position,
+        burst.a0,
+        'verdigris',
+        'hollow',
+        this.state,
+        this.cachedStats,
+        this.content,
+        events,
+        dt,
+        0,
+        0
+      );
+      const drop = handleHollowBurst(burst, this.state, this.cachedStats, this.content, events);
+      if (drop) {
+        this.shardSystem.spawnShards(
+          drop.position,
+          drop.pitch,
+          drop.amount,
+          this.content.constants,
+          this.rng
+        );
       }
     }
 
@@ -292,7 +400,9 @@ export class Simulation {
       }
     }
 
-    stepCrystalRegrow(this.state, dt);
+    stepCrystalRegrow(this.state, this.content, dt);
+    this.mossSystem.step(this.state, this.cachedStats, this.content, this.rng, dt, events);
+    this.forgeSystem.step(this.state, this.cachedStats, this.content, dt, events);
     this.shardSystem.step(
       this.state,
       this.cachedStats,
@@ -341,27 +451,59 @@ export class Simulation {
   private handleCommand(cmd: PlayerCommand, events: GameEvent[]): void {
     switch (cmd.type) {
       case 'strike': {
-        if (cmd.bellID !== 0) return;
-        unlockDiscovery('discovery.first_strike', this.state, events);
-        const mult = evaluateManualStrike(
-          this.state,
-          this.cachedStats,
-          this.content.constants,
-          events
-        );
-        this.spawnGreatBellWave(mult, events);
+        if (cmd.bellID === 0) {
+          unlockDiscovery('discovery.first_strike', this.state, events);
+          const eventsBefore = events.length;
+          const mult = evaluateManualStrike(
+            this.state,
+            this.cachedStats,
+            this.content.constants,
+            events
+          );
+          const wave = this.spawnGreatBellWave(mult, events);
+          const wasTrueStrike = events
+            .slice(eventsBefore)
+            .some((e) => e.type === 'trueStrike');
+          // Twin Strike (Spec Section 5.1): True Strike emits an echo wave 0.06 s later (k = 2)
+          if (wasTrueStrike && wave && this.cachedStats.isUnlocked('feature.twin_strike')) {
+            const dullMult =
+              this.state.retuneDullRemaining > 0
+                ? this.content.constants.tuning.retuneDullMultiplier
+                : 1.0;
+            const rawA0 =
+              this.cachedStats.value('bell.great.a0') *
+              this.pileDampeningFactor *
+              mult *
+              dullMult;
+            this.state.pendingBellEchoes.push({
+              remaining: this.content.constants.striker.twinStrikeDelay,
+              bellID: 0,
+              a0: rawA0,
+              pitch: this.state.greatBellPitch
+            });
+          }
+        } else {
+          this.spawnSecondaryBellWave(cmd.bellID, 1.0, events);
+        }
         break;
       }
       case 'buy':
         this.handleBuy(cmd.upgradeID, cmd.count);
         break;
       case 'retune': {
-        if (cmd.bellID !== 0) return;
         const pIdx = PITCH_ORDER.indexOf(cmd.pitch);
         if (pIdx < 0 || pIdx >= this.state.unlockedChambers) return;
-        if (this.state.greatBellPitch !== cmd.pitch) {
-          this.state.greatBellPitch = cmd.pitch;
-          this.state.retuneDullRemaining = this.content.constants.tuning.retuneDullDuration;
+        if (cmd.bellID === 0) {
+          if (this.state.greatBellPitch !== cmd.pitch) {
+            this.state.greatBellPitch = cmd.pitch;
+            this.state.retuneDullRemaining = this.content.constants.tuning.retuneDullDuration;
+          }
+        } else {
+          const sec = this.state.secondaryBells.find((b) => b.id === cmd.bellID);
+          if (sec && sec.pitch !== cmd.pitch) {
+            sec.pitch = cmd.pitch;
+            sec.retuneDullRemaining = this.content.constants.tuning.retuneDullDuration;
+          }
         }
         break;
       }
@@ -391,26 +533,89 @@ export class Simulation {
           if (activeCount < slots) {
             this.state.prismWalls[cmd.side] = true;
           } else if (slots === 1) {
-            // Switch the single Prism slot to the requested wall
             this.state.prismWalls.left = cmd.side === 'left';
             this.state.prismWalls.right = cmd.side === 'right';
           }
         }
         break;
       }
+      case 'setSmeltRecipe':
+        setSmeltRecipe(this.state, cmd.pitchA, cmd.pitchB);
+        break;
+      case 'queueSmelt':
+        queueSmelt(this.state, this.content, cmd.count);
+        break;
+      case 'setAutoSmelt':
+        this.state.forge.autoSmelt = Boolean(cmd.enabled);
+        break;
+      case 'setPeal':
+        if (this.cachedStats.isUnlocked('feature.peal_loom')) {
+          this.state.loom.pattern = clonePealPattern(cmd.pattern);
+          this.state.loom.activePresetIndex = null;
+        }
+        break;
+      case 'toggleLoomCell':
+        if (this.cachedStats.isUnlocked('feature.peal_loom')) {
+          toggleLoomCell(this.state, this.cachedStats, cmd.bellID, cmd.step, cmd.accentOnly);
+        }
+        break;
+      case 'loadPealPreset':
+        if (this.cachedStats.isUnlocked('feature.peal_loom')) {
+          loadPealPreset(this.state, cmd.presetIndex);
+        }
+        break;
+      case 'savePealSlot':
+        if (this.cachedStats.isUnlocked('feature.peal_loom')) {
+          savePealSlot(this.state, cmd.slotIndex);
+        }
+        break;
+      case 'loadPealSlot':
+        if (this.cachedStats.isUnlocked('feature.peal_loom')) {
+          loadPealSlot(this.state, cmd.slotIndex);
+        }
+        break;
+      case 'toggleLoom':
+        if (this.cachedStats.isUnlocked('feature.peal_loom')) {
+          this.state.loom.enabled = Boolean(cmd.enabled);
+        }
+        break;
     }
   }
 
-  private spawnGreatBellWave(multiplier: number, events: GameEvent[]): void {
+  private spawnGreatBellWave(multiplier: number, events: GameEvent[]): Wave | null {
     const dullMult =
       this.state.retuneDullRemaining > 0 ? this.content.constants.tuning.retuneDullMultiplier : 1.0;
     const rawA0 =
       this.cachedStats.value('bell.great.a0') * this.pileDampeningFactor * multiplier * dullMult;
-    this.waveSystem.spawnWave(
+    return this.waveSystem.spawnWave(
       { x: this.content.constants.world.bellX, y: 0 },
       rawA0,
       this.state.greatBellPitch,
       'bell',
+      this.state,
+      this.cachedStats,
+      this.content,
+      events,
+      Simulation.fixedDeltaTime,
+      0,
+      0
+    );
+  }
+
+  private spawnSecondaryBellWave(
+    bellID: number,
+    multiplier: number,
+    events: GameEvent[]
+  ): Wave | null {
+    const bell = this.state.secondaryBells.find((b) => b.id === bellID);
+    if (!bell) return null;
+    const rawA0 =
+      computeSecondaryBellA0(bell, this.state, this.cachedStats, this.content) * multiplier;
+    return this.waveSystem.spawnWave(
+      bell.position,
+      rawA0,
+      bell.pitch,
+      'secondaryBell',
       this.state,
       this.cachedStats,
       this.content,
@@ -443,8 +648,20 @@ export class Simulation {
       const cost = upgradeCostForLevel(def, level);
       const currency = upgradeCurrencyForLevel(def, level);
       const balance = this.state.currencies[currency] ?? 0;
-      if (canAfford(cost, balance)) {
+      const secondary = upgradeSecondaryCostForLevel(def, level);
+      const secondaryBalance = secondary ? (this.state.currencies[secondary.currency] ?? 0) : 0;
+
+      const primaryOK = canAfford(cost, balance);
+      const secondaryOK = !secondary || canAfford(secondary.amount, secondaryBalance);
+
+      if (primaryOK && secondaryOK) {
         this.state.currencies[currency] = Math.max(0, balance - cost);
+        if (secondary) {
+          this.state.currencies[secondary.currency] = Math.max(
+            0,
+            secondaryBalance - secondary.amount
+          );
+        }
         level += 1;
         purchased += 1;
       } else {
@@ -457,6 +674,7 @@ export class Simulation {
       this.cachedStats = new StatSheet(this.content, this.state.upgradeLevels);
       syncMiteCount(this.state, this.cachedStats, this.content.constants);
       syncPylonCount(this.state, this.cachedStats, this.content);
+      syncSecondaryBells(this.state, this.cachedStats, this.content);
     }
   }
 }

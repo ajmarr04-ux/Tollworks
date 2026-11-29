@@ -125,6 +125,10 @@ export function evaluateManualStrike(
     // D-008: prevent double True Strike on the same beat
     state.striker.timeSinceLastBeat = TRUE_STRIKE_CONSUMED_SENTINEL;
     state.humLevel = Math.min(1, state.humLevel + constants.striker.trueStrikeHumBonus);
+    // Encore (Spec Section 5.6): True Strike during Crescendo extends it by 0.25 s
+    if (stats.isUnlocked('feature.crescendo_encore') && state.crescendoRemaining > 0) {
+      state.crescendoRemaining += constants.hum.encoreExtensionSeconds;
+    }
     events.push({ type: 'trueStrike' });
     return stats.value('striker.true_strike_multiplier');
   }

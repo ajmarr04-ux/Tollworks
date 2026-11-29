@@ -40,4 +40,10 @@ export class SplitMix64 {
   nextRange(min: number, max: number): number {
     return min + this.nextUnitDouble() * (max - min);
   }
+
+  /** Returns a uniform integer in [0, bound). */
+  nextInt(bound: number): number {
+    if (bound <= 1) return 0;
+    return Math.min(bound - 1, Math.floor(this.nextUnitDouble() * bound));
+  }
 }

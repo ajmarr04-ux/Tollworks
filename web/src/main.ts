@@ -50,17 +50,17 @@ const hud = new HUDController(
       audio.unlock();
       pendingCommands.push({ type: 'buy', upgradeID, count });
     },
-    onRetuneBell: (pitch) => {
+    onRetuneBell: (bellID, pitch) => {
       audio.unlock();
-      pendingCommands.push({ type: 'retune', bellID: 0, pitch });
+      pendingCommands.push({ type: 'retune', bellID, pitch });
     },
-    onSetMiteRoles: (climbers) => {
+    onSetMiteRoles: (climbers, scrapers) => {
       const total = simulation.snapshot.mites.length;
       pendingCommands.push({
         type: 'setRoles',
-        carrier: Math.max(0, total - climbers),
+        carrier: Math.max(0, total - climbers - scrapers),
         climber: climbers,
-        scraper: 0
+        scraper: scrapers
       });
     },
     onTogglePrismWall: (side) => {
@@ -72,11 +72,40 @@ const hud = new HUDController(
     onConfigurePylon: (id, delay, pitch) => {
       pendingCommands.push({ type: 'configurePylon', id, delay, pitch });
     },
+    onFocusWorldY: (y) => {
+      camera.panToWorldY(y, reduceMotion);
+    },
     onFocusPylon: (id) => {
       const pylon = simulation.snapshot.pylons.find((p) => p.id === id);
       if (pylon) {
         camera.panToWorldY(pylon.position.y, reduceMotion);
       }
+    },
+    onSetSmeltRecipe: (pitchA, pitchB) => {
+      pendingCommands.push({ type: 'setSmeltRecipe', pitchA, pitchB });
+    },
+    onQueueSmelt: (count) => {
+      audio.unlock();
+      pendingCommands.push({ type: 'queueSmelt', count });
+    },
+    onSetAutoSmelt: (enabled) => {
+      pendingCommands.push({ type: 'setAutoSmelt', enabled });
+    },
+    onToggleLoomCell: (bellID, step, accentOnly) => {
+      audio.unlock();
+      pendingCommands.push({ type: 'toggleLoomCell', bellID, step, accentOnly });
+    },
+    onLoadPealPreset: (presetIndex) => {
+      pendingCommands.push({ type: 'loadPealPreset', presetIndex });
+    },
+    onSavePealSlot: (slotIndex) => {
+      pendingCommands.push({ type: 'savePealSlot', slotIndex });
+    },
+    onLoadPealSlot: (slotIndex) => {
+      pendingCommands.push({ type: 'loadPealSlot', slotIndex });
+    },
+    onToggleLoom: (enabled) => {
+      pendingCommands.push({ type: 'toggleLoom', enabled });
     },
     onHighlightSystem: (tag) => {
       cavernRenderer.highlightSystem(tag);
@@ -184,6 +213,22 @@ cavernCanvas.addEventListener('pointerdown', (e) => {
     audio.playStrikeImmediately(simulation.snapshot.greatBellPitch, effectiveA0);
     cavernRenderer.triggerBellRecoil(false);
     pendingCommands.push({ type: 'strike', bellID: 0 });
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastY: e.clientY,
+      moved: false,
+      draggingPylonID: null,
+      startedOnBell: true
+    };
+    return;
+  }
+
+  const hitSecBellID = cavernRenderer.hitTestSecondaryBell(world.x, world.y, simulation);
+  if (hitSecBellID !== null) {
+    cavernRenderer.triggerSecondaryBellRecoil(hitSecBellID);
+    pendingCommands.push({ type: 'strike', bellID: hitSecBellID });
     dragState = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -348,6 +393,12 @@ function frame(now: number): void {
         } else if (ev.id === 'discovery.seal2_broken') {
           camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
           if (!reduceMotion) camera.panToWorldY(1750);
+        } else if (ev.id === 'discovery.seal3_broken') {
+          camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
+          if (!reduceMotion) camera.panToWorldY(2450);
+        } else if (ev.id === 'discovery.seal4_broken') {
+          camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
+          if (!reduceMotion) camera.panToWorldY(3150);
         }
       }
     }

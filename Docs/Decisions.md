@@ -79,3 +79,18 @@ Per Spec Section 13 ("If a spec rule is ambiguous, choose the simplest reading, 
 - **Date:** 2026-11-29
 - **Context:** M3 adds Tuning Hall retune settling (`retuneDullRemaining`), Crescendo timers, `prismWalls`, `ledgePiles`, `miteRoleTargets`, `pylons`, `MiteState.y/targetLedgeID`, and `StrikerState.offbeatOffset`.
 - **Decision:** Bump `CURRENT_SCHEMA_VERSION` to `3` and migrate `v1 → v2 → v3` automatically in `SaveManager.migrateGameState`. `Simulation` constructor calls `ensureUnlockedChamberCrystals` so migrated v2 saves with Seal 1 already broken immediately seed Chamber 2 sockets and Seal 2.
+
+## D-015: Chamber 4–5 Entry Discoveries & Dual-Currency Upgrade Costs
+- **Date:** 2026-11-29
+- **Context:** Spec Section 5 & 7 unlock the Forge and Chamber 4 upgrades (Twin Strike, Encore, Bellows) on entering Chamber 4, Bell Casting on `discovery.first_smelt`, Scraper Den on `discovery.first_moss`, and Peal Loom (`100 Al + 1k Vi`) + Accent on entering Chamber 5.
+- **Decision:** Add `discovery.seal3_broken` and `discovery.seal4_broken` to `content/discoveries.json` so every Chamber 4–5 structure and upgrade uses the same data-driven `unlock` discovery mechanism. Extend `UpgradeDef.cost` with optional `secondaryCurrency`, `secondaryBase`, and `secondaryGrowth` (`upgradeSecondaryCostForLevel`) so dual-currency upgrades like `forge.peal_loom` remain purely data-driven in `content/upgrades.json`.
+
+## D-016: Pre-Loom Secondary Bell Strikes & Peal Loom Accent Hum Cost
+- **Date:** 2026-11-29
+- **Context:** Secondary bells are cast in Chamber 4 while the Peal Loom sequencer unlocks in Chamber 5; Accent cells deal `1.5× a0` and "cost 1 Hum tick" (Spec Section 5.9).
+- **Decision:** Cast secondary bells can always be tapped manually in the cavern and also auto-strike alongside the Striker beat before Peal Loom is unlocked. Once Peal Loom is unlocked and enabled, its 8-step sequencer (`Striker interval / 4` per step) drives all bell strikes while keeping True Strike active on the Great Bell's downbeats (steps 0 and 4). Accented cells apply `1.5×` amplitude and deduct `loom.accentHumCost` (`0.02` Hum) when available.
+
+## D-017: Schema v4 Migration for M4 Chambers 4–5 State
+- **Date:** 2026-11-29
+- **Context:** M4 adds Damper Moss (`mossSegments`, `mossSeeded`, `mossSpreadTimer`), `CrystalState.charge`, Scraper Mite fields (`targetMossKey`, `scrapeProgress`), `forge`, `secondaryBells`, `loom`, and `pendingBellEchoes` (Twin Strike).
+- **Decision:** Bump `CURRENT_SCHEMA_VERSION` to `4` and add automatic `v3 → v4` migration in `SaveManager.migrateGameState` so all historical v1/v2/v3 saves load cleanly into Chambers 4–5.

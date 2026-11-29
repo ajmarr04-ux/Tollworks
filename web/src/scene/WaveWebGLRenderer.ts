@@ -1,4 +1,5 @@
 import { Simulation } from '../core/simulation';
+import { MAX_IMPLEMENTED_CHAMBER } from '../core/crystalSystem';
 import type { Pitch, PrismWallsState, Wave } from '../core/types';
 import { PITCH_ORDER, waveAmplitude, waveRadius } from '../core/types';
 import { expandWaveImages } from '../core/waveSystem';
@@ -209,7 +210,8 @@ export class WaveWebGLRenderer {
       this.colorAlphaData[off + 3] = r.alpha;
     }
 
-    const totalUnlockedHeight = Math.min(unlockedChambers, 3) * this.chamberHeight;
+    const totalUnlockedHeight =
+      Math.min(unlockedChambers, MAX_IMPLEMENTED_CHAMBER) * this.chamberHeight;
 
     gl.useProgram(this.program);
     gl.uniform2f(this.uViewOrigin, viewport.originX, viewport.originY);

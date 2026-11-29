@@ -150,7 +150,17 @@ export class WebAudioEngine {
             `bell_great_${PITCH_SUFFIX[event.wave.pitch]}`,
             WebAudioEngine.loudnessGain(event.wave.a0)
           );
+        } else if (event.wave.sourceKind === 'secondaryBell') {
+          this.playSample(
+            `bell_secondary_${PITCH_SUFFIX[event.wave.pitch]}`,
+            WebAudioEngine.loudnessGain(event.wave.a0) * 0.72
+          );
         }
+        break;
+      }
+      case 'hollowBurst': {
+        this.playSample('bell_great_g', 0.65);
+        this.playSample('bell_secondary_g', 0.45);
         break;
       }
       case 'crystalFractured': {
@@ -165,11 +175,22 @@ export class WebAudioEngine {
         }
         break;
       }
-      case 'sealBlocked': {
+      case 'sealBlocked':
+      case 'crystalBlocked': {
         if (now - this.lastBlockedTimeMs < 350) return;
         this.lastBlockedTimeMs = now;
         // Dull muted "tink" indicating k < requiredK
         this.playSample('striker_tick', 0.34, 0.68);
+        break;
+      }
+      case 'mossScraped': {
+        if (now - this.lastChuteTimeMs < WebAudioEngine.MIN_CHUTE_INTERVAL_MS) return;
+        this.lastChuteTimeMs = now;
+        this.playSample('chute_chime', 0.22, 1.15);
+        break;
+      }
+      case 'alloySmelted': {
+        this.playSample('bell_secondary_d', 0.28, 0.9);
         break;
       }
       case 'pylonRelayed':

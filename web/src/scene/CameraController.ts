@@ -1,3 +1,4 @@
+import { MAX_IMPLEMENTED_CHAMBER } from '../core/crystalSystem';
 import type { Vec2 } from '../core/types';
 
 export interface CameraViewport {
@@ -41,7 +42,7 @@ export class CameraController {
   }
 
   setUnlockedChambers(count: number): void {
-    this.unlockedChambers = Math.max(1, Math.min(count, 3));
+    this.unlockedChambers = Math.max(1, Math.min(count, MAX_IMPLEMENTED_CHAMBER));
     this.clampY();
   }
 

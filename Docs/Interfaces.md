@@ -29,8 +29,16 @@ public enum PlayerCommand: Codable, Sendable, Equatable {
     case configurePylon(id: Int, delay: Double?, pitch: Pitch?)
     case setRoles(carrier: Int, climber: Int, scraper: Int)
     case setPeal(pattern: PealPattern)
+    case toggleLoomCell(bellID: BellID, step: Int, accentOnly: Bool)
+    case loadPealPreset(presetIndex: Int)
+    case savePealSlot(slotIndex: Int)
+    case loadPealSlot(slotIndex: Int)
+    case toggleLoom(enabled: Bool)
     case setStrikerOffset(Double)
     case togglePrismWall(side: WallSide)
+    case setSmeltRecipe(pitchA: Pitch, pitchB: Pitch)
+    case queueSmelt(count: BuyCount)
+    case setAutoSmelt(enabled: Bool)
 }
 ```
 
@@ -41,6 +49,8 @@ public enum GameEvent: Sendable, Equatable {
     case waveSpawned(Wave)
     case crystalHit(crystalID: Int, k: Int, strain: Double)
     case crystalFractured(crystalID: Int, pitch: Pitch, yield: Double, k: Int)
+    case crystalBlocked(crystalID: Int, requiredK: Int)
+    case hollowBurst(crystalID: Int, a0: Double)
     case sealStage(chamber: Int, stage: Int)
     case sealBlocked(chamber: Int, requiredK: Int)
     case trueStrike
@@ -52,7 +62,9 @@ public enum GameEvent: Sendable, Equatable {
     case pylonRelayed(pylonID: Int, pitch: Pitch)
     case mirrorReflected(crystalID: Int, pitch: Pitch)
     case mitesStunned(count: Int)
-    case mossSpread(segment: Int)
+    case mossSpread(segment: String)
+    case mossScraped(segment: String, lichen: Double, verdigrisBonus: Double)
+    case alloySmelted(amount: Double)
     case discovery(id: String)
 }
 ```

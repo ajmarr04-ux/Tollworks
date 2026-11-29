@@ -1,3 +1,5 @@
+import { createDefaultForgeState } from '../core/forgeSystem';
+import { createDefaultLoomState } from '../core/loomSystem';
 import type { GameState } from '../core/types';
 import { CURRENT_SCHEMA_VERSION } from '../core/types';
 
@@ -57,6 +59,29 @@ export function migrateGameState(raw: Partial<GameState>): GameState | null {
       }
     }
     state.schemaVersion = 3;
+  }
+
+  // v3 -> v4: add M4 Chambers 4-5 state (Damper Moss, Scrapers, Hollow charge, Forge, Secondary Bells, Peal Loom)
+  if (state.schemaVersion === 3) {
+    if (!Array.isArray(state.mossSegments)) state.mossSegments = [];
+    if (typeof state.mossSeeded !== 'boolean') state.mossSeeded = false;
+    if (typeof state.mossSpreadTimer !== 'number') state.mossSpreadTimer = 0;
+    if (!state.forge) state.forge = createDefaultForgeState();
+    if (!Array.isArray(state.secondaryBells)) state.secondaryBells = [];
+    if (!state.loom) state.loom = createDefaultLoomState();
+    if (!Array.isArray(state.pendingBellEchoes)) state.pendingBellEchoes = [];
+    if (Array.isArray(state.crystals)) {
+      for (const c of state.crystals) {
+        if (typeof c.charge !== 'number') c.charge = 0;
+      }
+    }
+    if (Array.isArray(state.mites)) {
+      for (const m of state.mites) {
+        if (m.targetMossKey === undefined) m.targetMossKey = null;
+        if (typeof m.scrapeProgress !== 'number') m.scrapeProgress = 0;
+      }
+    }
+    state.schemaVersion = 4;
   }
 
   return state;

@@ -44,6 +44,22 @@
               <span class="curr-dot cobalt" aria-hidden="true"></span>
               <span id="cobalt-value" class="currency-value">0</span>
             </span>
+            <span id="verdigris-item" class="curr-item hidden">
+              <span class="curr-dot verdigris" aria-hidden="true"></span>
+              <span id="verdigris-value" class="currency-value">0</span>
+            </span>
+            <span id="violet-item" class="curr-item hidden">
+              <span class="curr-dot violet" aria-hidden="true"></span>
+              <span id="violet-value" class="currency-value">0</span>
+            </span>
+            <span id="lichen-item" class="curr-item hidden">
+              <span class="curr-dot lichen" aria-hidden="true"></span>
+              <span id="lichen-value" class="currency-value">0</span>
+            </span>
+            <span id="alloy-item" class="curr-item hidden">
+              <span class="curr-dot alloy" aria-hidden="true"></span>
+              <span id="alloy-value" class="currency-value">0</span>
+            </span>
             <span id="mite-badge" class="mite-badge hidden"></span>
           </div>
 
@@ -85,7 +101,7 @@
         <div class="caption-stack">
           <p id="caption-banner" class="caption-banner">Best with sound &middot; Tap the bell</p>
           <p id="slice-complete-badge" class="slice-complete-badge hidden">
-            Seal 3 broken &middot; Chamber 4 arrives in M4
+            Seal 5 broken &middot; The Lid arrives in M5
           </p>
         </div>
 
@@ -116,6 +132,25 @@
         <div id="dock-strip" class="dock-strip"></div>
       </nav>
     </main>
+
+    <div id="loom-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="loom-modal-title">
+      <div class="modal-sheet loom-sheet">
+        <div class="modal-header">
+          <h1 id="loom-modal-title" class="modal-title">Peal Loom</h1>
+          <div class="loom-header-actions">
+            <label class="loom-toggle-label">
+              <input id="toggle-loom-enabled" type="checkbox" checked />
+              <span>Active</span>
+            </label>
+            <button id="btn-close-loom" class="icon-btn small" type="button" aria-label="Close Peal Loom">&times;</button>
+          </div>
+        </div>
+        <canvas id="loom-preview-canvas" class="loom-preview-canvas" width="320" height="108"></canvas>
+        <div id="loom-presets" class="loom-presets"></div>
+        <div id="loom-grid" class="loom-grid"></div>
+        <div id="loom-footer" class="loom-footer"></div>
+      </div>
+    </div>
 
     <div id="save-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="save-modal-title">
       <div class="modal-sheet">

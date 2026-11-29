@@ -99,6 +99,7 @@ export interface ConstantsDef {
     baseTrueStrikeMultiplier: number;
     tirelessIdleSeconds: number;
     tirelessTempoMultiplier: number;
+    twinStrikeDelay: number;
   };
   tuning: {
     retuneDullDuration: number;
@@ -116,6 +117,7 @@ export interface ConstantsDef {
     crescendoAmplitudeMultiplier: number;
     crescendoDecayMultiplier: number;
     crescendoGammaBonus: number;
+    encoreExtensionSeconds: number;
   };
   pylons: {
     baseDelay: number;
@@ -125,6 +127,36 @@ export interface ConstantsDef {
     maxGain: number;
     radius: number;
     apertureBandHalfHeight: number;
+  };
+  moss: {
+    segmentHeight: number;
+    baseSpreadInterval: number;
+    initialSpreadDelay: number;
+    baseScrapeTime: number;
+    minScrapeTime: number;
+    lichenPerSegment: number;
+    verdantYieldRatio: number;
+    lacquerSlowMultiplier: number;
+    seedSegments: Array<{ side: 'left' | 'right'; index: number }>;
+  };
+  forge: {
+    smeltInputPerColor: number;
+    baseSmeltDuration: number;
+    secondaryBellBaseRatio: number;
+    secondarySockets: Array<{
+      id: number;
+      x: number;
+      y: number;
+      label: string;
+      defaultPitch: Pitch;
+      ledgeID?: number;
+    }>;
+  };
+  loom: {
+    steps: number;
+    stepsPerBeat: number;
+    accentAmplitudeMultiplier: number;
+    accentHumCost: number;
   };
   offline: {
     capSeconds: number;
@@ -169,6 +201,8 @@ export interface CrystalArchetypeDef {
   strainMultiplier: number;
   emitsSympathy: boolean;
   mirrorReemitMultiplier?: number;
+  hollowCapacityMultiplier?: number;
+  hollowBurstMultiplier?: number;
   sealStages?: number;
   sealStageDropRatio?: number;
 }
@@ -195,6 +229,9 @@ export interface UpgradeDef {
     growth: number;
     switchAtLevel?: number;
     switchCurrency?: Currency;
+    secondaryCurrency?: Currency;
+    secondaryBase?: number;
+    secondaryGrowth?: number;
   };
   effects: StatEffectDef[];
   touches: string[];
@@ -231,6 +268,20 @@ export function upgradeCurrencyForLevel(def: UpgradeDef, level: number): Currenc
   return def.cost.currency;
 }
 
+export function upgradeSecondaryCostForLevel(
+  def: UpgradeDef,
+  level: number
+): { currency: Currency; amount: number } | null {
+  if (!def.cost.secondaryCurrency || def.cost.secondaryBase === undefined) {
+    return null;
+  }
+  const growth = def.cost.secondaryGrowth ?? 1.0;
+  return {
+    currency: def.cost.secondaryCurrency,
+    amount: def.cost.secondaryBase * Math.pow(growth, level)
+  };
+}
+
 export interface Wave {
   id: number;
   origin: Vec2;
@@ -243,7 +294,7 @@ export interface Wave {
   hops: number;
   sourceKind: SourceKind;
   reflectionOrder: number;
-  /** Optional boundary index (1 = Chamber 1->2, 2 = Chamber 2->3) where aperture tau is waived. */
+  /** Optional boundary index (1 = Chamber 1->2, 2 = Chamber 2->3, ...) where aperture tau is waived. */
   apertureBypassBoundary?: number;
 }
 
@@ -263,6 +314,8 @@ export interface CrystalState {
   kind: CrystalKind;
   hp: number;
   maxHP: number;
+  /** Stored A × R charge for Hollow crystals (Spec Section 4). */
+  charge: number;
   yieldAmount: number;
   regrowTimer: number;
   isAlive: boolean;
@@ -286,7 +339,7 @@ export interface ShardParticle {
 }
 
 export type MiteRole = 'carrier' | 'climber' | 'scraper';
-export type MiteActivity = 'seeking' | 'returning' | 'stunned';
+export type MiteActivity = 'seeking' | 'returning' | 'stunned' | 'scraping';
 
 export interface MiteState {
   id: number;
@@ -299,6 +352,8 @@ export interface MiteState {
   stunRemaining: number;
   walkPhase: number;
   targetLedgeID: number | null;
+  targetMossKey: string | null;
+  scrapeProgress: number;
 }
 
 export interface StrikerState {
@@ -337,6 +392,49 @@ export interface MiteRoleTargets {
   scraper: number;
 }
 
+export interface SecondaryBellState {
+  id: number;
+  position: Vec2;
+  pitch: Pitch;
+  retuneDullRemaining: number;
+  ledgeID?: number;
+}
+
+export interface ForgeState {
+  smeltPitchA: Pitch;
+  smeltPitchB: Pitch;
+  smeltQueue: number;
+  smeltProgress: number;
+  autoSmelt: boolean;
+}
+
+export interface LoomCell {
+  active: boolean;
+  accent: boolean;
+}
+
+export interface PealPatternData {
+  name: string;
+  /** Keyed by bellID ("0" = Great Bell, "1".."4" = Secondary Bells), each array has 8 steps. */
+  rows: Record<number, LoomCell[]>;
+}
+
+export interface LoomState {
+  enabled: boolean;
+  currentStep: number;
+  stepTimer: number;
+  activePresetIndex: number | null;
+  pattern: PealPatternData;
+  customSlots: Array<PealPatternData | null>;
+}
+
+export interface PendingBellEcho {
+  remaining: number;
+  bellID: number;
+  a0: number;
+  pitch: Pitch;
+}
+
 export interface ListeningStatsSnapshot {
   shardsPerSecByPitch: Record<Pitch, number>;
   kHistogram: { k1: number; k2: number; k3: number; k4Plus: number };
@@ -345,7 +443,7 @@ export interface ListeningStatsSnapshot {
   energyThreshold: number;
 }
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export interface GameState {
   schemaVersion: number;
@@ -372,6 +470,14 @@ export interface GameState {
   miteRoleTargets: MiteRoleTargets;
   striker: StrikerState;
   pylons: PylonState[];
+  /** Active Damper Moss wall segments encoded as "left:<segIdx>" or "right:<segIdx>". */
+  mossSegments: string[];
+  mossSeeded: boolean;
+  mossSpreadTimer: number;
+  forge: ForgeState;
+  secondaryBells: SecondaryBellState[];
+  loom: LoomState;
+  pendingBellEchoes: PendingBellEcho[];
 }
 
 export type PlayerCommand =
@@ -382,12 +488,23 @@ export type PlayerCommand =
   | { type: 'configurePylon'; id: number; delay?: number; pitch?: Pitch | null }
   | { type: 'setRoles'; carrier: number; climber: number; scraper: number }
   | { type: 'setStrikerOffset'; offset: number }
-  | { type: 'togglePrismWall'; side: 'left' | 'right' };
+  | { type: 'togglePrismWall'; side: 'left' | 'right' }
+  | { type: 'setSmeltRecipe'; pitchA: Pitch; pitchB: Pitch }
+  | { type: 'queueSmelt'; count: BuyCount }
+  | { type: 'setAutoSmelt'; enabled: boolean }
+  | { type: 'setPeal'; pattern: PealPatternData }
+  | { type: 'toggleLoomCell'; bellID: number; step: number; accentOnly?: boolean }
+  | { type: 'loadPealPreset'; presetIndex: number }
+  | { type: 'savePealSlot'; slotIndex: number }
+  | { type: 'loadPealSlot'; slotIndex: number }
+  | { type: 'toggleLoom'; enabled: boolean };
 
 export type GameEvent =
   | { type: 'waveSpawned'; wave: Wave }
   | { type: 'crystalHit'; crystalID: number; k: number; strain: number }
   | { type: 'crystalFractured'; crystalID: number; pitch: Pitch; yieldAmount: number; k: number }
+  | { type: 'crystalBlocked'; crystalID: number; requiredK: number }
+  | { type: 'hollowBurst'; crystalID: number; a0: number }
   | { type: 'sealStage'; chamber: number; stage: number }
   | { type: 'sealBlocked'; chamber: number; requiredK: number }
   | { type: 'trueStrike' }
@@ -399,6 +516,9 @@ export type GameEvent =
   | { type: 'pylonRelayed'; pylonID: number; pitch: Pitch }
   | { type: 'mirrorReflected'; crystalID: number; pitch: Pitch }
   | { type: 'mitesStunned'; count: number }
+  | { type: 'mossSpread'; segment: string }
+  | { type: 'mossScraped'; segment: string; lichen: number; verdigrisBonus: number }
+  | { type: 'alloySmelted'; amount: number }
   | { type: 'discovery'; id: string };
 
 export function canAfford(cost: number, balance: number): boolean {

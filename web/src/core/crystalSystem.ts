@@ -1,11 +1,12 @@
 import { shardYieldMultiplier } from './humSystem';
+import { isCrystalUnderMoss } from './mossSystem';
 import type { StatSheet } from './statSheet';
 import { unlockDiscovery } from './strikerSystem';
 import type { ContentDB, CrystalState, GameEvent, GameState, Pitch, Vec2 } from './types';
-import type { StrainApplication } from './waveSystem';
+import type { HollowBurst, StrainApplication } from './waveSystem';
 
 export const SEAL_1_SOCKET_ID = 1000;
-export const MAX_IMPLEMENTED_CHAMBER = 3;
+export const MAX_IMPLEMENTED_CHAMBER = 5;
 
 export function sealSocketID(chamberIndex: number): number {
   return chamberIndex * 1000;
@@ -42,6 +43,7 @@ export function createSealCrystal(chamberIndex: number, content: ContentDB): Cry
     kind: 'seal',
     hp: sealHP,
     maxHP: sealHP,
+    charge: 0,
     yieldAmount: 0,
     regrowTimer: 0,
     isAlive: true
@@ -63,6 +65,7 @@ export function seedChamberCrystals(chamberIndex: number, content: ContentDB): C
     kind: socket.kind,
     hp: chamber.plainCrystalHP,
     maxHP: chamber.plainCrystalHP,
+    charge: 0,
     yieldAmount: chamber.plainShardYield,
     regrowTimer: 0,
     isAlive: true
@@ -96,6 +99,7 @@ export function ensureUnlockedChamberCrystals(state: GameState, content: Content
           kind: socket.kind,
           hp: chamber.plainCrystalHP,
           maxHP: chamber.plainCrystalHP,
+          charge: 0,
           yieldAmount: chamber.plainShardYield,
           regrowTimer: 0,
           isAlive: true
@@ -122,6 +126,43 @@ export function ensureSeal1Crystal(state: GameState, content: ContentDB): void {
   ensureUnlockedChamberCrystals(state, content);
 }
 
+/**
+ * Completes a Hollow crystal burst: drops Verdigris shards, starts regrow, and emits events.
+ */
+export function handleHollowBurst(
+  burst: HollowBurst,
+  state: GameState,
+  stats: StatSheet,
+  content: ContentDB,
+  events: GameEvent[]
+): ShardDrop | null {
+  const crystal = state.crystals.find((c) => c.socketID === burst.crystalID);
+  if (!crystal) return null;
+
+  crystal.isAlive = false;
+  crystal.hp = 0;
+  crystal.charge = 0;
+  crystal.regrowTimer = content.constants.crystals.socketRegrowTime;
+
+  const humYieldMult = shardYieldMultiplier(state, stats);
+  const totalYield = crystal.yieldAmount * humYieldMult;
+
+  events.push({ type: 'hollowBurst', crystalID: crystal.socketID, a0: burst.a0 });
+  events.push({
+    type: 'crystalFractured',
+    crystalID: crystal.socketID,
+    pitch: crystal.pitch,
+    yieldAmount: totalYield,
+    k: 1
+  });
+
+  return {
+    position: { x: crystal.position.x, y: crystal.position.y },
+    pitch: crystal.pitch,
+    amount: totalYield
+  };
+}
+
 export function applyCrystalStrain(
   hit: StrainApplication,
   state: GameState,
@@ -143,6 +184,8 @@ export function applyCrystalStrain(
   if (hit.k < requiredK) {
     if (crystal.kind === 'seal') {
       events.push({ type: 'sealBlocked', chamber: crystal.chamberIndex, requiredK });
+    } else if (crystal.kind === 'armored') {
+      events.push({ type: 'crystalBlocked', crystalID: crystal.socketID, requiredK });
     }
     return outcome;
   }
@@ -195,6 +238,12 @@ export function applyCrystalStrain(
           unlockDiscovery('discovery.seal1_broken', state, events);
         } else if (crystal.chamberIndex === 2) {
           unlockDiscovery('discovery.seal2_broken', state, events);
+        } else if (crystal.chamberIndex === 3) {
+          unlockDiscovery('discovery.seal3_broken', state, events);
+        } else if (crystal.chamberIndex === 4) {
+          unlockDiscovery('discovery.seal4_broken', state, events);
+        } else if (crystal.chamberIndex === 5) {
+          unlockDiscovery('discovery.seal5_broken', state, events);
         }
         ensureUnlockedChamberCrystals(state, content);
       }
@@ -205,6 +254,7 @@ export function applyCrystalStrain(
   if (crystal.hp <= 1e-9) {
     crystal.isAlive = false;
     crystal.hp = 0;
+    crystal.charge = 0;
     crystal.regrowTimer = content.constants.crystals.socketRegrowTime;
 
     const humYieldMult = shardYieldMultiplier(state, stats);
@@ -241,14 +291,23 @@ export function applyCrystalStrain(
   return outcome;
 }
 
-export function stepCrystalRegrow(state: GameState, dt: number): void {
+export function stepCrystalRegrow(state: GameState, content: ContentDB, dt: number): void {
+  const worldW = content.constants.world.width;
+  const segH = content.constants.moss.segmentHeight;
+  const hasMoss = state.mossSegments.length > 0;
+
   for (const crystal of state.crystals) {
     if (crystal.isAlive) continue;
     if (crystal.kind === 'seal' || crystal.kind === 'lid') continue;
+    // Damper Moss (Spec Section 4): a socket under moss stops regrowing
+    if (hasMoss && isCrystalUnderMoss(crystal, state.mossSegments, worldW, segH)) {
+      continue;
+    }
     crystal.regrowTimer -= dt;
     if (crystal.regrowTimer <= 1e-9) {
       crystal.isAlive = true;
       crystal.hp = crystal.maxHP;
+      crystal.charge = 0;
       crystal.regrowTimer = 0;
     }
   }
