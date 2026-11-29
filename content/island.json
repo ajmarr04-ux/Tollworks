@@ -1,0 +1,32 @@
+{
+  "devices": [
+    {
+      "screenWidth": 393.0,
+      "screenHeight": 852.0,
+      "pillWidth": 126.0,
+      "pillHeight": 37.0,
+      "topOffset": 11.0
+    },
+    {
+      "screenWidth": 402.0,
+      "screenHeight": 874.0,
+      "pillWidth": 126.0,
+      "pillHeight": 37.0,
+      "topOffset": 11.0
+    },
+    {
+      "screenWidth": 430.0,
+      "screenHeight": 932.0,
+      "pillWidth": 126.0,
+      "pillHeight": 37.0,
+      "topOffset": 11.0
+    },
+    {
+      "screenWidth": 440.0,
+      "screenHeight": 956.0,
+      "pillWidth": 126.0,
+      "pillHeight": 37.0,
+      "topOffset": 11.0
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "m0/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  swiftpm-core:
+    name: SwiftPM Core & BalanceBot (Linux)
+    runs-on: ubuntu-latest
+    container:
+      image: swift:6.0-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Content, GameCore, and BalanceBot tests
+        run: swift test
+
+      - name: BalanceBot smoke run
+        run: swift run BalanceBot --content content --policy active --seed 42 --ticks 3600
+
+  ios-build-and-lint:
+    name: iOS Build & SwiftLint (macOS)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen and SwiftLint
+        run: brew install xcodegen swiftlint
+
+      - name: Run SwiftLint
+        run: swiftlint lint --strict
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build iOS app for Simulator
+        run: |
+          xcodebuild build \
+            -project Tollworks.xcodeproj \
+            -scheme Tollworks \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run SwiftPM tests on macOS (debug & release)
+        run: |
+          swift test
+          swift test -c release

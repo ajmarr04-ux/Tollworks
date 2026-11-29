@@ -1,0 +1,133 @@
+{
+  "chambers": [
+    {
+      "index": 1,
+      "id": "chamber.hollow",
+      "nameKey": "chamber.hollow.name",
+      "pitch": "quartz",
+      "sealHP": 2000.0,
+      "sealRequiredK": 1,
+      "plainCrystalHP": 30.0,
+      "plainShardYield": 3.0,
+      "ledges": [],
+      "sockets": [
+        { "id": 101, "x": 18.0, "y": 140.0, "kind": "plain", "pitch": "quartz" },
+        { "id": 102, "x": 372.0, "y": 160.0, "kind": "plain", "pitch": "quartz" },
+        { "id": 103, "x": 18.0, "y": 260.0, "kind": "plain", "pitch": "quartz" },
+        { "id": 104, "x": 372.0, "y": 290.0, "kind": "plain", "pitch": "quartz" },
+        { "id": 105, "x": 18.0, "y": 390.0, "kind": "plain", "pitch": "quartz" },
+        { "id": 106, "x": 372.0, "y": 420.0, "kind": "plain", "pitch": "quartz" },
+        { "id": 107, "x": 18.0, "y": 530.0, "kind": "plain", "pitch": "quartz" },
+        { "id": 108, "x": 372.0, "y": 560.0, "kind": "plain", "pitch": "quartz" }
+      ]
+    },
+    {
+      "index": 2,
+      "id": "chamber.amber_gallery",
+      "nameKey": "chamber.amber_gallery.name",
+      "pitch": "amber",
+      "sealHP": 40000.0,
+      "sealRequiredK": 2,
+      "plainCrystalHP": 270.0,
+      "plainShardYield": 4.0,
+      "ledges": [
+        { "side": "left", "y": 920.0, "width": 90.0 },
+        { "side": "right", "y": 1140.0, "width": 90.0 }
+      ],
+      "sockets": [
+        { "id": 201, "x": 18.0, "y": 820.0, "kind": "plain", "pitch": "amber" },
+        { "id": 202, "x": 372.0, "y": 850.0, "kind": "plain", "pitch": "amber" },
+        { "id": 203, "x": 18.0, "y": 980.0, "kind": "plain", "pitch": "amber" },
+        { "id": 204, "x": 372.0, "y": 1020.0, "kind": "plain", "pitch": "amber" },
+        { "id": 205, "x": 18.0, "y": 1160.0, "kind": "plain", "pitch": "amber" },
+        { "id": 206, "x": 372.0, "y": 1200.0, "kind": "plain", "pitch": "amber" },
+        { "id": 207, "x": 18.0, "y": 1290.0, "kind": "plain", "pitch": "amber" },
+        { "id": 208, "x": 372.0, "y": 1310.0, "kind": "plain", "pitch": "amber" }
+      ]
+    },
+    {
+      "index": 3,
+      "id": "chamber.cobalt_nave",
+      "nameKey": "chamber.cobalt_nave.name",
+      "pitch": "cobalt",
+      "sealHP": 1000000.0,
+      "sealRequiredK": 2,
+      "plainCrystalHP": 2400.0,
+      "plainShardYield": 5.0,
+      "ledges": [
+        { "side": "left", "y": 1620.0, "width": 90.0 },
+        { "side": "right", "y": 1840.0, "width": 90.0 }
+      ],
+      "sockets": [
+        { "id": 301, "x": 18.0, "y": 1520.0, "kind": "plain", "pitch": "cobalt" },
+        { "id": 302, "x": 372.0, "y": 1560.0, "kind": "mirror", "pitch": "cobalt" },
+        { "id": 303, "x": 18.0, "y": 1690.0, "kind": "plain", "pitch": "cobalt" },
+        { "id": 304, "x": 372.0, "y": 1730.0, "kind": "plain", "pitch": "cobalt" },
+        { "id": 305, "x": 18.0, "y": 1860.0, "kind": "mirror", "pitch": "cobalt" },
+        { "id": 306, "x": 372.0, "y": 1910.0, "kind": "plain", "pitch": "cobalt" },
+        { "id": 307, "x": 18.0, "y": 2000.0, "kind": "plain", "pitch": "cobalt" },
+        { "id": 308, "x": 372.0, "y": 2020.0, "kind": "plain", "pitch": "cobalt" }
+      ]
+    },
+    {
+      "index": 4,
+      "id": "chamber.verdigris_warren",
+      "nameKey": "chamber.verdigris_warren.name",
+      "pitch": "verdigris",
+      "sealHP": 30000000.0,
+      "sealRequiredK": 2,
+      "plainCrystalHP": 22000.0,
+      "plainShardYield": 6.0,
+      "ledges": [
+        { "side": "left", "y": 2320.0, "width": 90.0 },
+        { "side": "right", "y": 2540.0, "width": 90.0 }
+      ],
+      "sockets": [
+        { "id": 401, "x": 18.0, "y": 2220.0, "kind": "plain", "pitch": "verdigris" },
+        { "id": 402, "x": 372.0, "y": 2260.0, "kind": "hollow", "pitch": "verdigris" },
+        { "id": 403, "x": 18.0, "y": 2390.0, "kind": "plain", "pitch": "verdigris" },
+        { "id": 404, "x": 372.0, "y": 2430.0, "kind": "mirror", "pitch": "cobalt" },
+        { "id": 405, "x": 18.0, "y": 2560.0, "kind": "hollow", "pitch": "verdigris" },
+        { "id": 406, "x": 372.0, "y": 2610.0, "kind": "plain", "pitch": "verdigris" },
+        { "id": 407, "x": 18.0, "y": 2700.0, "kind": "plain", "pitch": "verdigris" },
+        { "id": 408, "x": 372.0, "y": 2720.0, "kind": "plain", "pitch": "verdigris" }
+      ]
+    },
+    {
+      "index": 5,
+      "id": "chamber.violet_spire",
+      "nameKey": "chamber.violet_spire.name",
+      "pitch": "violet",
+      "sealHP": 1000000000.0,
+      "sealRequiredK": 3,
+      "plainCrystalHP": 200000.0,
+      "plainShardYield": 8.0,
+      "ledges": [
+        { "side": "left", "y": 3020.0, "width": 90.0 },
+        { "side": "right", "y": 3240.0, "width": 90.0 }
+      ],
+      "sockets": [
+        { "id": 501, "x": 18.0, "y": 2920.0, "kind": "armored", "pitch": "violet" },
+        { "id": 502, "x": 372.0, "y": 2960.0, "kind": "plain", "pitch": "violet" },
+        { "id": 503, "x": 18.0, "y": 3090.0, "kind": "hollow", "pitch": "verdigris" },
+        { "id": 504, "x": 372.0, "y": 3130.0, "kind": "armored", "pitch": "violet" },
+        { "id": 505, "x": 18.0, "y": 3260.0, "kind": "plain", "pitch": "violet" },
+        { "id": 506, "x": 372.0, "y": 3310.0, "kind": "mirror", "pitch": "cobalt" },
+        { "id": 507, "x": 18.0, "y": 3400.0, "kind": "armored", "pitch": "violet" },
+        { "id": 508, "x": 372.0, "y": 3420.0, "kind": "plain", "pitch": "violet" }
+      ]
+    },
+    {
+      "index": 6,
+      "id": "chamber.the_lid",
+      "nameKey": "chamber.the_lid.name",
+      "pitch": "violet",
+      "sealHP": 20000000000.0,
+      "sealRequiredK": 4,
+      "plainCrystalHP": 200000.0,
+      "plainShardYield": 8.0,
+      "ledges": [],
+      "sockets": []
+    }
+  ]
+}
