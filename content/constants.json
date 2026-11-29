@@ -1,0 +1,80 @@
+{
+  "world": {
+    "width": 390.0,
+    "chamberHeight": 700.0,
+    "bellX": 195.0,
+    "leftChuteX": 24.0,
+    "rightChuteX": 366.0,
+    "apertureWidth": 120.0
+  },
+  "waves": {
+    "greatBellBaseA0": 10.0,
+    "baseDecay": 0.6,
+    "minDecay": 0.15,
+    "baseSpeed": 300.0,
+    "pitchSpeedBonusPerIndex": 0.08,
+    "expireMinAmplitude": 0.5,
+    "expireMaxRadius": 2400.0,
+    "maxActiveSimWaves": 96,
+    "maxDrawnWaves": 64,
+    "maxAmplitudeMultiplierOfBell": 4.0,
+    "apertureTransmission": 0.45,
+    "interferenceWindow": 0.12,
+    "interferenceExponent": 1.3,
+    "sympathyBaseRatio": 0.0,
+    "maxGeneration": 2,
+    "maxPylonHops": 1,
+    "pylonRefractoryPeriod": 0.25,
+    "wallReflectivity": 0.0
+  },
+  "shards": {
+    "gravity": 900.0,
+    "restitution": 0.3,
+    "linearDrag": 0.4,
+    "maxAirborneParticles": 400,
+    "settleSpeedThreshold": 20.0,
+    "heightmapBinWidth": 4.0,
+    "heightPerShardValue": 1.2,
+    "maxBinHeight": 40.0,
+    "reposeMaxDelta": 2.0,
+    "pileDampeningRadius": 80.0,
+    "pileDampeningConstant": 40.0,
+    "baseTremorKappa": 0.0
+  },
+  "mites": {
+    "baseSpeed": 40.0,
+    "baseCarry": 1.0,
+    "baseStunThreshold": 25.0,
+    "stunDuration": 0.6
+  },
+  "crystals": {
+    "socketRegrowTime": 8.0,
+    "minSocketRegrowTime": 1.5
+  },
+  "striker": {
+    "baseInterval": 2.0,
+    "minInterval": 0.4,
+    "trueStrikeWindow": 0.08,
+    "trueStrikeHumBonus": 0.05,
+    "baseTrueStrikeMultiplier": 3.0
+  },
+  "hum": {
+    "thresholdBellMultiplier": 3.0,
+    "riseRate": 0.15,
+    "fallRate": 0.08,
+    "baseMaxYieldBonus": 1.0,
+    "crescendoHoldTime": 3.0,
+    "crescendoDuration": 10.0,
+    "crescendoCooldown": 90.0,
+    "crescendoAmplitudeMultiplier": 2.0,
+    "crescendoDecayMultiplier": 0.5,
+    "crescendoGammaBonus": 0.3
+  },
+  "offline": {
+    "capSeconds": 43200.0,
+    "baseEfficiency": 0.5,
+    "idleThresholdSeconds": 60.0,
+    "rollingWindowSeconds": 300.0,
+    "fallbackRateMultiplier": 0.4
+  }
+}

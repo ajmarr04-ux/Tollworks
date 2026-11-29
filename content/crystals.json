@@ -1,0 +1,53 @@
+{
+  "resonanceTable": [1.0, 0.35, 0.12, 0.05, 0.02],
+  "archetypes": [
+    {
+      "kind": "plain",
+      "radius": 18.0,
+      "minRequiredK": 1,
+      "strainMultiplier": 1.0,
+      "emitsSympathy": true
+    },
+    {
+      "kind": "mirror",
+      "radius": 20.0,
+      "minRequiredK": 1,
+      "strainMultiplier": 0.5,
+      "emitsSympathy": false,
+      "mirrorReemitMultiplier": 0.8
+    },
+    {
+      "kind": "hollow",
+      "radius": 22.0,
+      "minRequiredK": 1,
+      "strainMultiplier": 0.0,
+      "emitsSympathy": false,
+      "hollowCapacityMultiplier": 6.0,
+      "hollowBurstMultiplier": 1.5
+    },
+    {
+      "kind": "armored",
+      "radius": 20.0,
+      "minRequiredK": 3,
+      "strainMultiplier": 1.0,
+      "emitsSympathy": true
+    },
+    {
+      "kind": "seal",
+      "radius": 60.0,
+      "minRequiredK": 1,
+      "strainMultiplier": 1.0,
+      "emitsSympathy": false,
+      "sealStages": 5,
+      "sealStageDropRatio": 0.04
+    },
+    {
+      "kind": "lid",
+      "radius": 60.0,
+      "minRequiredK": 4,
+      "strainMultiplier": 1.0,
+      "emitsSympathy": false,
+      "lidRegrowRatePerSecond": 0.10
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "discoveries": [
+    { "id": "discovery.first_strike", "captionKey": "discovery.first_strike.caption" },
+    { "id": "discovery.mite_burrow", "captionKey": "discovery.mite_burrow.caption" },
+    { "id": "discovery.striker_arm", "captionKey": "discovery.striker_arm.caption" },
+    { "id": "discovery.polishing_rig", "captionKey": "discovery.polishing_rig.caption" },
+    { "id": "discovery.first_interference", "captionKey": "discovery.first_interference.caption" },
+    { "id": "discovery.seal1_broken", "captionKey": "discovery.seal1_broken.caption" },
+    { "id": "discovery.first_crescendo", "captionKey": "discovery.first_crescendo.caption" },
+    { "id": "discovery.seal2_broken", "captionKey": "discovery.seal2_broken.caption" },
+    { "id": "discovery.first_moss", "captionKey": "discovery.first_moss.caption" },
+    { "id": "discovery.first_smelt", "captionKey": "discovery.first_smelt.caption" },
+    { "id": "discovery.seal5_broken", "captionKey": "discovery.seal5_broken.caption" },
+    { "id": "discovery.lid_broken", "captionKey": "discovery.lid_broken.caption" }
+  ]
+}
