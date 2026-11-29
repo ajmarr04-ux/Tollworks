@@ -26,6 +26,7 @@ let simulation = new Simulation(content, saved?.state ?? createInitialGameState(
 const audio = new WebAudioEngine();
 const camera = new CameraController(worldW, chamberH);
 camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
+camera.setLidBroken(simulation.snapshot.lidBroken);
 
 const stageEl = document.getElementById('cavern-stage') as HTMLElement;
 const waveCanvas = document.getElementById('wave-canvas') as HTMLCanvasElement;
@@ -40,6 +41,7 @@ let accumulator = 0;
 let hudAccumulator = 0;
 let autosaveAccumulator = 0;
 let lastFrameTime = performance.now();
+let hiddenAtMs: number | null = null;
 let canvasPixelW = 390;
 let canvasPixelH = 700;
 let reduceMotion = initialSettings.reduceMotion;
@@ -107,6 +109,12 @@ const hud = new HUDController(
     onToggleLoom: (enabled) => {
       pendingCommands.push({ type: 'toggleLoom', enabled });
     },
+    onRecast: (variant) => {
+      audio.unlock();
+      // Spec Section 11: auto-save immediately before a Recast
+      SaveManager.save(simulation.snapshot);
+      pendingCommands.push({ type: 'recast', variant });
+    },
     onHighlightSystem: (tag) => {
       cavernRenderer.highlightSystem(tag);
     },
@@ -126,6 +134,7 @@ const hud = new HUDController(
       if (!imported) return false;
       simulation = new Simulation(content, imported);
       camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
+      camera.setLidBroken(simulation.snapshot.lidBroken);
       camera.snapToBell(true);
       SaveManager.save(simulation.snapshot);
       hud.update(simulation);
@@ -134,6 +143,7 @@ const hud = new HUDController(
     onResetProgress: () => {
       simulation = new Simulation(content, createInitialGameState(content, 1n));
       camera.setUnlockedChambers(1);
+      camera.setLidBroken(false);
       camera.snapToBell(true);
       hud.update(simulation);
     }
@@ -352,12 +362,37 @@ cavernCanvas.addEventListener(
   { passive: false }
 );
 
-// Auto-save on tab hide / app backgrounding
+// Apply offline progress on initial launch if returning after >= 60s away (Spec Section 11)
+if (saved && saved.savedAtMs > 0) {
+  const awaySec = (Date.now() - saved.savedAtMs) / 1000;
+  if (awaySec >= 60) {
+    const report = simulation.applyOfflineElapsed(awaySec);
+    if (report.totalShards > 0) {
+      SaveManager.save(simulation.snapshot);
+      hud.showOfflineCard(report);
+    }
+  }
+}
+
+// Auto-save on tab hide / app backgrounding and run offline catch-up on return
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
+    hiddenAtMs = Date.now();
     SaveManager.save(simulation.snapshot);
   } else {
     lastFrameTime = performance.now();
+    if (hiddenAtMs !== null) {
+      const awaySec = (Date.now() - hiddenAtMs) / 1000;
+      hiddenAtMs = null;
+      if (awaySec >= 60) {
+        const report = simulation.applyOfflineElapsed(awaySec);
+        if (report.totalShards > 0) {
+          SaveManager.save(simulation.snapshot);
+          hud.showOfflineCard(report);
+          hud.update(simulation);
+        }
+      }
+    }
   }
 });
 window.addEventListener('pagehide', () => {
@@ -399,7 +434,23 @@ function frame(now: number): void {
         } else if (ev.id === 'discovery.seal4_broken') {
           camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
           if (!reduceMotion) camera.panToWorldY(3150);
+        } else if (ev.id === 'discovery.seal5_broken') {
+          camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
+          if (!reduceMotion) camera.panToWorldY(3900);
         }
+      } else if (ev.type === 'lidBroken') {
+        discoveryTriggered = true;
+        camera.panToDaylight(reduceMotion);
+        hud.showEndingOverlay(simulation, () => {
+          camera.snapToBell(reduceMotion);
+          hud.openStructure('font');
+        });
+      } else if (ev.type === 'recastCompleted') {
+        discoveryTriggered = true;
+        camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
+        camera.setLidBroken(false);
+        camera.snapToBell(reduceMotion);
+        hud.closeSheet();
       }
     }
     accumulator -= fixedDT;
@@ -411,6 +462,7 @@ function frame(now: number): void {
   }
 
   camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
+  camera.setLidBroken(simulation.snapshot.lidBroken);
   camera.update(dtFrame);
   audio.updateHum(simulation.snapshot.humLevel, simulation.snapshot.crescendoRemaining > 0);
   cavernRenderer.setSelectedPylonID(hud.selectedPylonID);

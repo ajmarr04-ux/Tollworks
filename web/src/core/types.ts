@@ -1,4 +1,5 @@
-export type Pitch = 'quartz' | 'amber' | 'cobalt' | 'verdigris' | 'violet';
+export type BasePitch = 'quartz' | 'amber' | 'cobalt' | 'verdigris' | 'violet';
+export type Pitch = BasePitch | 'sky';
 export type Currency =
   | 'quartz'
   | 'amber'
@@ -12,8 +13,15 @@ export type Currency =
 export type CrystalKind = 'plain' | 'mirror' | 'hollow' | 'armored' | 'seal' | 'lid';
 export type SourceKind = 'bell' | 'secondaryBell' | 'crystal' | 'pylon' | 'hollow' | 'mirror';
 export type BuyCount = 'one' | 'ten' | 'max';
+export type RecastVariant = 'inverted_gravity' | 'wandering_moss' | 'mirrored_walls';
 
-export const PITCH_ORDER: readonly Pitch[] = ['quartz', 'amber', 'cobalt', 'verdigris', 'violet'];
+export const PITCH_ORDER: readonly BasePitch[] = ['quartz', 'amber', 'cobalt', 'verdigris', 'violet'];
+export const ALL_PITCHES: readonly Pitch[] = ['quartz', 'amber', 'cobalt', 'verdigris', 'violet', 'sky'];
+export const RECAST_VARIANTS: readonly RecastVariant[] = [
+  'inverted_gravity',
+  'wandering_moss',
+  'mirrored_walls'
+];
 export const CURRENCY_ORDER: readonly Currency[] = [
   'quartz',
   'amber',
@@ -26,7 +34,11 @@ export const CURRENCY_ORDER: readonly Currency[] = [
 ];
 
 export function pitchIndex(pitch: Pitch): number {
-  return PITCH_ORDER.indexOf(pitch);
+  return ALL_PITCHES.indexOf(pitch);
+}
+
+export function isBasePitch(pitch: Pitch): pitch is BasePitch {
+  return pitch !== 'sky';
 }
 
 export interface Vec2 {
@@ -148,7 +160,7 @@ export interface ConstantsDef {
       x: number;
       y: number;
       label: string;
-      defaultPitch: Pitch;
+      defaultPitch: BasePitch;
       ledgeID?: number;
     }>;
   };
@@ -165,6 +177,18 @@ export interface ConstantsDef {
     rollingWindowSeconds: number;
     fallbackRateMultiplier: number;
   };
+  lid: {
+    regrowRatePerSecond: number;
+    recastHpMultiplier: number;
+    bandSpacing: number;
+  };
+  recast: {
+    timbreDivisor: number;
+    skyResonance: number;
+    mirroredWallsMinReflectivity: number;
+    mirroredWallsDirectMultiplier: number;
+    colorWeights: Record<BasePitch, number>;
+  };
 }
 
 export interface LedgeDef {
@@ -178,14 +202,14 @@ export interface SocketDef {
   x: number;
   y: number;
   kind: CrystalKind;
-  pitch: Pitch;
+  pitch: BasePitch;
 }
 
 export interface ChamberDef {
   index: number;
   id: string;
   nameKey: string;
-  pitch: Pitch;
+  pitch: BasePitch;
   sealHP: number;
   sealRequiredK: number;
   plainCrystalHP: number;
@@ -205,6 +229,7 @@ export interface CrystalArchetypeDef {
   hollowBurstMultiplier?: number;
   sealStages?: number;
   sealStageDropRatio?: number;
+  lidRegrowRatePerSecond?: number;
 }
 
 export interface CrystalCatalog {
@@ -401,8 +426,8 @@ export interface SecondaryBellState {
 }
 
 export interface ForgeState {
-  smeltPitchA: Pitch;
-  smeltPitchB: Pitch;
+  smeltPitchA: BasePitch;
+  smeltPitchB: BasePitch;
   smeltQueue: number;
   smeltProgress: number;
   autoSmelt: boolean;
@@ -436,14 +461,34 @@ export interface PendingBellEcho {
 }
 
 export interface ListeningStatsSnapshot {
-  shardsPerSecByPitch: Record<Pitch, number>;
+  shardsPerSecByPitch: Record<BasePitch, number>;
   kHistogram: { k1: number; k2: number; k3: number; k4Plus: number };
   topCrystals: Array<{ crystalID: number; pitch: Pitch; chamberIndex: number; damage: number }>;
   waveEnergy: number;
   energyThreshold: number;
 }
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export interface SavedPylonConfig {
+  position: Vec2;
+  delay: number;
+  outputPitch: Pitch | null;
+}
+
+export interface RunStats {
+  totalLidBreaks: number;
+  fastestLidBreakSec: number | null;
+  runElapsedSec: number;
+}
+
+export interface OfflineProgressReport {
+  elapsedSeconds: number;
+  clampedSeconds: number;
+  efficiency: number;
+  earnings: Record<BasePitch, number>;
+  totalShards: number;
+}
+
+export const CURRENT_SCHEMA_VERSION = 5;
 
 export interface GameState {
   schemaVersion: number;
@@ -451,7 +496,9 @@ export interface GameState {
   rngStateHex: string;
   currencies: Record<Currency, number>;
   lifetimeCurrencies: Record<Currency, number>;
+  runLifetimeCurrencies: Record<Currency, number>;
   upgradeLevels: Record<string, number>;
+  timbrePerks: Record<string, number>;
   unlockedDiscoveries: string[];
   greatBellPitch: Pitch;
   retuneDullRemaining: number;
@@ -463,6 +510,12 @@ export interface GameState {
   nextWaveID: number;
   unlockedChambers: number;
   sealStages: Record<number, number>;
+  lidBroken: boolean;
+  recastCount: number;
+  activeVariants: RecastVariant[];
+  savedPylonLayout: SavedPylonConfig[];
+  idleRatesByPitch: Record<BasePitch, number>;
+  stats: RunStats;
   crystals: CrystalState[];
   floorHeightmap: FloorHeightmap;
   ledgePiles: Record<number, FloorBin>;
@@ -489,7 +542,7 @@ export type PlayerCommand =
   | { type: 'setRoles'; carrier: number; climber: number; scraper: number }
   | { type: 'setStrikerOffset'; offset: number }
   | { type: 'togglePrismWall'; side: 'left' | 'right' }
-  | { type: 'setSmeltRecipe'; pitchA: Pitch; pitchB: Pitch }
+  | { type: 'setSmeltRecipe'; pitchA: BasePitch; pitchB: BasePitch }
   | { type: 'queueSmelt'; count: BuyCount }
   | { type: 'setAutoSmelt'; enabled: boolean }
   | { type: 'setPeal'; pattern: PealPatternData }
@@ -497,7 +550,8 @@ export type PlayerCommand =
   | { type: 'loadPealPreset'; presetIndex: number }
   | { type: 'savePealSlot'; slotIndex: number }
   | { type: 'loadPealSlot'; slotIndex: number }
-  | { type: 'toggleLoom'; enabled: boolean };
+  | { type: 'toggleLoom'; enabled: boolean }
+  | { type: 'recast'; variant?: RecastVariant };
 
 export type GameEvent =
   | { type: 'waveSpawned'; wave: Wave }
@@ -507,6 +561,15 @@ export type GameEvent =
   | { type: 'hollowBurst'; crystalID: number; a0: number }
   | { type: 'sealStage'; chamber: number; stage: number }
   | { type: 'sealBlocked'; chamber: number; requiredK: number }
+  | { type: 'lidBandBroken'; pitch: BasePitch; brokenCount: number }
+  | { type: 'lidBroken'; elapsedSec: number }
+  | { type: 'recastCompleted'; recastCount: number; timbreEarned: number; variant: RecastVariant }
+  | {
+      type: 'offlineProgressApplied';
+      elapsedSeconds: number;
+      efficiency: number;
+      earnings: Record<BasePitch, number>;
+    }
   | { type: 'trueStrike' }
   | { type: 'beat' }
   | { type: 'shardsBanked'; pitch: Pitch; amount: number }

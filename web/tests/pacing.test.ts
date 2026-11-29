@@ -196,4 +196,158 @@ describe('M2 Vertical Slice Pacing Bot (Spec Section 14 Gate)', () => {
     expect(firstCrescendoSec).not.toBeNull();
     expect(firstCrescendoSec!).toBeLessThanOrEqual(45 * 60);
   }, 45_000);
+
+  it('M5 Gate (Spec Section 14): active end-game bot breaks all 5 Lid bands in one Crescendo and completes Recast end-to-end', () => {
+    const state = createInitialGameState(content, 5050n);
+    state.unlockedChambers = 6;
+    state.sealStages = { 1: 5, 2: 5, 3: 5, 4: 5, 5: 5 };
+    state.crystals = []; // let Simulation seed all 6 chambers with Seals 1-5 already broken
+    state.unlockedDiscoveries.push(
+      'discovery.first_strike',
+      'discovery.mite_burrow',
+      'discovery.striker_arm',
+      'discovery.polishing_rig',
+      'discovery.first_interference',
+      'discovery.seal1_broken',
+      'discovery.first_crescendo',
+      'discovery.seal2_broken',
+      'discovery.seal3_broken',
+      'discovery.first_moss',
+      'discovery.first_smelt',
+      'discovery.seal4_broken',
+      'discovery.seal5_broken'
+    );
+    // Realistic Chamber 5 end-game upgrade loadout (zero Timbre perks — fresh first run)
+    state.upgradeLevels['bell.heavier_clapper'] = 30;
+    state.upgradeLevels['bell.bronze_lip'] = 15;
+    state.upgradeLevels['striker.build'] = 1;
+    state.upgradeLevels['striker.tempo'] = 12;
+    state.upgradeLevels['polish.walls'] = 9;
+    state.upgradeLevels['polish.mirror_finish'] = 1;
+    state.upgradeLevels['tuning.phase_lock'] = 7;
+    state.upgradeLevels['tuning.long_window'] = 3;
+    state.upgradeLevels['listening.sustain'] = 5;
+    state.upgradeLevels['listening.short_rest'] = 5;
+    state.upgradeLevels['listening.encore'] = 1;
+    state.upgradeLevels['pylon.build'] = 8;
+    state.upgradeLevels['pylon.gain_coil'] = 8;
+    state.upgradeLevels['pylon.relay_depth'] = 4;
+    state.upgradeLevels['pylon.delay_dial'] = 1;
+    state.upgradeLevels['pylon.transposer'] = 1;
+    state.upgradeLevels['forge.bright_bronze'] = 15;
+    state.upgradeLevels['forge.cast_bell'] = 4;
+    state.upgradeLevels['forge.peal_loom'] = 1;
+    state.upgradeLevels['forge.accent'] = 1;
+    state.runLifetimeCurrencies.violet = 5000;
+
+    const sim = new Simulation(content, state);
+
+    // 8-Pylon Chamber 6 Acoustic Resonator:
+    // 5 transposed Pylons (one per pitch) at y=3780 paired with 3 close-coupled echo Pylons
+    // (pitch: null, delay: 0.05s) at y=3825 (~50u away -> +0.18s lag, inside 0.21s window -> k >= 4!)
+    const setupCmds: PlayerCommand[] = [
+      { type: 'retune', bellID: 0, pitch: 'quartz' },
+      { type: 'retune', bellID: 1, pitch: 'amber' },
+      { type: 'retune', bellID: 2, pitch: 'cobalt' },
+      { type: 'retune', bellID: 3, pitch: 'verdigris' },
+      { type: 'retune', bellID: 4, pitch: 'violet' },
+      { type: 'placePylon', id: 1, at: { x: 65, y: 3780 } },
+      { type: 'placePylon', id: 2, at: { x: 130, y: 3780 } },
+      { type: 'placePylon', id: 3, at: { x: 195, y: 3780 } },
+      { type: 'placePylon', id: 4, at: { x: 260, y: 3780 } },
+      { type: 'placePylon', id: 5, at: { x: 325, y: 3780 } },
+      { type: 'placePylon', id: 6, at: { x: 65, y: 3825 } },
+      { type: 'placePylon', id: 7, at: { x: 130, y: 3825 } },
+      { type: 'placePylon', id: 8, at: { x: 195, y: 3825 } },
+      { type: 'configurePylon', id: 1, delay: 0.05, pitch: 'quartz' },
+      { type: 'configurePylon', id: 2, delay: 0.05, pitch: 'amber' },
+      { type: 'configurePylon', id: 3, delay: 0.05, pitch: 'cobalt' },
+      { type: 'configurePylon', id: 4, delay: 0.05, pitch: 'verdigris' },
+      { type: 'configurePylon', id: 5, delay: 0.05, pitch: 'violet' },
+      { type: 'configurePylon', id: 6, delay: 0.06, pitch: 'quartz' },
+      { type: 'configurePylon', id: 7, delay: 0.06, pitch: 'amber' },
+      { type: 'configurePylon', id: 8, delay: 0.06, pitch: 'cobalt' },
+      { type: 'toggleLoom', enabled: true },
+      {
+        type: 'setPeal',
+        pattern: {
+          name: 'Five-Voice Finale',
+          rows: {
+            0: [true, true, false, false, true, true, false, false].map((active) => ({ active, accent: false })),
+            1: [true, true, false, false, true, true, false, false].map((active) => ({ active, accent: false })),
+            2: [false, false, true, true, false, false, true, true].map((active) => ({ active, accent: false })),
+            3: [false, false, true, true, false, false, true, true].map((active) => ({ active, accent: false })),
+            4: [true, true, false, false, true, true, false, false].map((active) => ({ active, accent: false }))
+          }
+        }
+      }
+    ];
+    sim.step(setupCmds);
+
+    // Clear retune settling
+    sim.snapshot.retuneDullRemaining = 0;
+    for (const b of sim.snapshot.secondaryBells) b.retuneDullRemaining = 0;
+
+    let lidBrokenSec: number | null = null;
+    const minBandHP: Record<string, number> = {};
+    let crescendosSeen = 0;
+    const maxTicks = 120 * 60; // 2 minutes simulated
+    for (let t = 0; t < maxTicks; t++) {
+      const cmds: PlayerCommand[] = [];
+      const snap = sim.snapshot;
+      // Active player hits True Strikes on beat (triggers Encore to extend Crescendo!)
+      if (
+        snap.crescendoRemaining > 0 &&
+        !snap.striker.beatConsumed &&
+        snap.striker.beatTimer > 0 &&
+        snap.striker.beatTimer <= 0.05
+      ) {
+        cmds.push({ type: 'strike', bellID: 0 });
+      }
+      // Active player retunes freed echo Pylons to any remaining living Lid band during Crescendo
+      if (snap.crescendoRemaining > 0 && t % 30 === 0) {
+        const livingLid = snap.crystals.filter((c) => c.kind === 'lid' && c.isAlive);
+        if (livingLid.length > 0 && livingLid.length < 5) {
+          for (const pid of [1, 2, 3, 4, 5, 6, 7, 8]) {
+            const p = snap.pylons.find((py) => py.id === pid);
+            if (p && p.outputPitch && !livingLid.some((b) => b.pitch === p.outputPitch)) {
+              cmds.push({ type: 'configurePylon', id: pid, pitch: livingLid[0].pitch });
+            }
+          }
+        }
+      }
+      const events = sim.step(cmds);
+      if (events.some((e) => e.type === 'crescendoStarted')) crescendosSeen += 1;
+      for (const b of sim.snapshot.crystals) {
+        if (b.kind === 'lid') {
+          minBandHP[b.pitch] = Math.min(minBandHP[b.pitch] ?? b.maxHP, b.hp);
+        }
+      }
+      if (events.some((e) => e.type === 'lidBroken')) {
+        lidBrokenSec = t / 60;
+        break;
+      }
+    }
+
+    const lidBands = sim.snapshot.crystals.filter((c) => c.kind === 'lid');
+    console.info('M5 Lid Bot result:', {
+      lidBrokenSec,
+      crescendosSeen,
+      maxDamagePerBand: lidBands.map((b) => ({
+        pitch: b.pitch,
+        dmg: Math.round(b.maxHP - (minBandHP[b.pitch] ?? b.maxHP))
+      }))
+    });
+
+    expect(lidBrokenSec).not.toBeNull();
+    expect(sim.snapshot.lidBroken).toBe(true);
+    expect(sim.snapshot.unlockedDiscoveries).toContain('discovery.lid_broken');
+
+    // Complete Recast end-to-end
+    const recastEvents = sim.step([{ type: 'recast' }]);
+    expect(recastEvents.some((e) => e.type === 'recastCompleted')).toBe(true);
+    expect(sim.snapshot.recastCount).toBe(1);
+    expect(sim.snapshot.currencies.timbre).toBeGreaterThan(0);
+    expect(sim.snapshot.unlockedChambers).toBe(1);
+  }, 30_000);
 });

@@ -13,7 +13,8 @@ const PITCH_SUFFIX: Record<Pitch, string> = {
   amber: 'd',
   cobalt: 'e',
   verdigris: 'g',
-  violet: 'a'
+  violet: 'a',
+  sky: 'a'
 };
 
 interface ActiveVoice {
@@ -238,8 +239,49 @@ export class WebAudioEngine {
         this.playSample('chute_chime', gain);
         break;
       }
+      case 'lidBroken':
+        this.playBirdsong();
+        break;
       default:
         break;
+    }
+  }
+
+  /**
+   * Procedural non-pentatonic birdsong played when the Lid breaks into daylight (Spec Section 7).
+   */
+  playBirdsong(): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    if (this.ctx.state === 'suspended') return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // Three natural non-pentatonic melodic phrases (F#6 / B6 / C#7 glides)
+    const phrases = [
+      { delay: 0.15, f0: 2793, f1: 3729, f2: 3322, dur: 0.24 },
+      { delay: 0.48, f0: 3136, f1: 4186, f2: 3520, dur: 0.22 },
+      { delay: 1.05, f0: 2489, f1: 3699, f2: 2960, dur: 0.28 },
+      { delay: 1.42, f0: 3322, f1: 4434, f2: 3951, dur: 0.25 },
+      { delay: 2.1, f0: 2960, f1: 3951, f2: 3136, dur: 0.3 }
+    ];
+
+    for (const p of phrases) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t0 = now + p.delay;
+      osc.frequency.setValueAtTime(p.f0, t0);
+      osc.frequency.exponentialRampToValueAtTime(p.f1, t0 + p.dur * 0.45);
+      osc.frequency.exponentialRampToValueAtTime(p.f2, t0 + p.dur);
+
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.11, t0 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + p.dur);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + p.dur + 0.02);
     }
   }
 

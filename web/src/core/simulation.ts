@@ -3,7 +3,8 @@ import {
   ensureUnlockedChamberCrystals,
   handleHollowBurst,
   seedChamber1Crystals,
-  stepCrystalRegrow
+  stepCrystalRegrow,
+  stepLidRegrow
 } from './crystalSystem';
 import {
   computeSecondaryBellA0,
@@ -25,12 +26,18 @@ import {
 } from './loomSystem';
 import { MiteSystem, setMiteRoles, syncMiteCount } from './miteSystem';
 import { MossSystem } from './mossSystem';
+import { applyOfflineProgress, OfflineRateTracker } from './offlineSystem';
 import {
   configurePylon,
   placePylon,
   PylonSystem,
   syncPylonCount
 } from './pylonSystem';
+import {
+  computePendingTimbre,
+  createZeroBasePitchRecord,
+  performRecast
+} from './recastSystem';
 import { SplitMix64 } from './rng';
 import { computePileDampening, createEmptyHeightmap, ShardSystem } from './shardSystem';
 import { StatSheet } from './statSheet';
@@ -48,6 +55,7 @@ import type {
   GameEvent,
   GameState,
   ListeningStatsSnapshot,
+  OfflineProgressReport,
   PlayerCommand,
   ShardParticle,
   Wave
@@ -66,9 +74,11 @@ import { WaveSystem } from './waveSystem';
 export function createInitialGameState(content: ContentDB, seed: bigint | number = 1n): GameState {
   const currencies = {} as Record<Currency, number>;
   const lifetimeCurrencies = {} as Record<Currency, number>;
+  const runLifetimeCurrencies = {} as Record<Currency, number>;
   for (const c of CURRENCY_ORDER) {
     currencies[c] = 0;
     lifetimeCurrencies[c] = 0;
+    runLifetimeCurrencies[c] = 0;
   }
 
   const rng = new SplitMix64(seed);
@@ -78,7 +88,9 @@ export function createInitialGameState(content: ContentDB, seed: bigint | number
     rngStateHex: rng.getStateHex(),
     currencies,
     lifetimeCurrencies,
+    runLifetimeCurrencies,
     upgradeLevels: {},
+    timbrePerks: {},
     unlockedDiscoveries: [],
     greatBellPitch: 'quartz',
     retuneDullRemaining: 0,
@@ -90,7 +102,17 @@ export function createInitialGameState(content: ContentDB, seed: bigint | number
     nextWaveID: 1,
     unlockedChambers: 1,
     sealStages: {},
-    crystals: seedChamber1Crystals(content),
+    lidBroken: false,
+    recastCount: 0,
+    activeVariants: [],
+    savedPylonLayout: [],
+    idleRatesByPitch: createZeroBasePitchRecord(),
+    stats: {
+      totalLidBreaks: 0,
+      fastestLidBreakSec: null,
+      runElapsedSec: 0
+    },
+    crystals: seedChamber1Crystals(content, 0),
     floorHeightmap: createEmptyHeightmap(
       content.constants.world.width,
       content.constants.shards.heightmapBinWidth
@@ -135,16 +157,17 @@ export class Simulation {
   private readonly pylonSystem = new PylonSystem();
   private readonly mossSystem = new MossSystem();
   private readonly forgeSystem = new ForgeSystem();
+  private readonly offlineTracker = new OfflineRateTracker();
 
   constructor(content: ContentDB, state?: GameState) {
     this.content = content;
     this.state = state ? structuredClone(state) : createInitialGameState(content);
     this.normalizeState();
     this.rng = SplitMix64.fromStateHex(this.state.rngStateHex);
-    this.cachedStats = new StatSheet(content, this.state.upgradeLevels);
+    this.cachedStats = new StatSheet(content, this.state.upgradeLevels, this.state.timbrePerks);
 
     if (this.state.crystals.length === 0) {
-      this.state.crystals = seedChamber1Crystals(content);
+      this.state.crystals = seedChamber1Crystals(content, this.state.recastCount);
     }
     ensureUnlockedChamberCrystals(this.state, content);
 
@@ -193,6 +216,22 @@ export class Simulation {
     if (!Array.isArray(this.state.secondaryBells)) this.state.secondaryBells = [];
     if (!this.state.loom) this.state.loom = createDefaultLoomState();
     if (!Array.isArray(this.state.pendingBellEchoes)) this.state.pendingBellEchoes = [];
+    if (!this.state.runLifetimeCurrencies) {
+      this.state.runLifetimeCurrencies = { ...this.state.lifetimeCurrencies };
+    }
+    if (!this.state.timbrePerks) this.state.timbrePerks = {};
+    if (typeof this.state.lidBroken !== 'boolean') this.state.lidBroken = false;
+    if (typeof this.state.recastCount !== 'number') this.state.recastCount = 0;
+    if (!Array.isArray(this.state.activeVariants)) this.state.activeVariants = [];
+    if (!Array.isArray(this.state.savedPylonLayout)) this.state.savedPylonLayout = [];
+    if (!this.state.idleRatesByPitch) this.state.idleRatesByPitch = createZeroBasePitchRecord();
+    if (!this.state.stats) {
+      this.state.stats = {
+        totalLidBreaks: this.state.lidBroken ? 1 : 0,
+        fastestLidBreakSec: null,
+        runElapsedSec: this.state.tick / Simulation.fixedTickRate
+      };
+    }
   }
 
   get snapshot(): GameState {
@@ -202,6 +241,10 @@ export class Simulation {
 
   get stats(): StatSheet {
     return this.cachedStats;
+  }
+
+  get pendingTimbre(): number {
+    return computePendingTimbre(this.state, this.content);
   }
 
   get activeWaves(): readonly Wave[] {
@@ -226,6 +269,10 @@ export class Simulation {
 
   get listeningStats(): ListeningStatsSnapshot {
     return this.humSystem.getStatsSnapshot(this.state.tick);
+  }
+
+  applyOfflineElapsed(elapsedSeconds: number): OfflineProgressReport {
+    return applyOfflineProgress(this.state, this.cachedStats, this.content, elapsedSeconds);
   }
 
   step(commands: readonly PlayerCommand[] = []): GameEvent[] {
@@ -401,6 +448,7 @@ export class Simulation {
     }
 
     stepCrystalRegrow(this.state, this.content, dt);
+    stepLidRegrow(this.state, this.content, dt);
     this.mossSystem.step(this.state, this.cachedStats, this.content, this.rng, dt, events);
     this.forgeSystem.step(this.state, this.cachedStats, this.content, dt, events);
     this.shardSystem.step(
@@ -430,7 +478,9 @@ export class Simulation {
     this.waveSystem.expireWaves(this.state.tick + 1, this.content, dt);
     checkM1Discoveries(this.state, events);
     this.humSystem.recordEvents(this.state, events);
+    this.offlineTracker.recordTick(this.state, this.content, events, Simulation.fixedTickRate);
 
+    this.state.stats.runElapsedSec += dt;
     this.state.tick += 1;
     this.state.rngStateHex = this.rng.getStateHex();
     return events;
@@ -491,8 +541,12 @@ export class Simulation {
         this.handleBuy(cmd.upgradeID, cmd.count);
         break;
       case 'retune': {
-        const pIdx = PITCH_ORDER.indexOf(cmd.pitch);
-        if (pIdx < 0 || pIdx >= this.state.unlockedChambers) return;
+        if (cmd.pitch === 'sky') {
+          if (!this.cachedStats.isUnlocked('feature.sky_pitch')) return;
+        } else {
+          const pIdx = PITCH_ORDER.indexOf(cmd.pitch);
+          if (pIdx < 0 || pIdx >= this.state.unlockedChambers) return;
+        }
         if (cmd.bellID === 0) {
           if (this.state.greatBellPitch !== cmd.pitch) {
             this.state.greatBellPitch = cmd.pitch;
@@ -579,6 +633,31 @@ export class Simulation {
           this.state.loom.enabled = Boolean(cmd.enabled);
         }
         break;
+      case 'recast': {
+        const outcome = performRecast(
+          this.state,
+          this.content,
+          this.cachedStats,
+          events,
+          cmd.variant
+        );
+        if (outcome) {
+          this.waveSystem.clear();
+          this.shardSystem.clear();
+          this.pylonSystem.clear();
+          this.offlineTracker.clear();
+          this.cachedStats = new StatSheet(
+            this.content,
+            this.state.upgradeLevels,
+            this.state.timbrePerks
+          );
+          ensureUnlockedChamberCrystals(this.state, this.content);
+          syncMiteCount(this.state, this.cachedStats, this.content.constants);
+          syncPylonCount(this.state, this.cachedStats, this.content);
+          syncSecondaryBells(this.state, this.cachedStats, this.content);
+        }
+        break;
+      }
     }
   }
 
@@ -629,9 +708,17 @@ export class Simulation {
   private handleBuy(upgradeID: string, count: BuyCount): void {
     const def = this.content.upgradesByID.get(upgradeID);
     if (!def) return;
-    if (def.unlock && !this.state.unlockedDiscoveries.includes(def.unlock)) return;
+    const isFontPerk = def.structure === 'font';
+    if (isFontPerk) {
+      if (!this.state.unlockedDiscoveries.includes(def.unlock) && this.state.recastCount === 0) {
+        return;
+      }
+    } else if (def.unlock && !this.state.unlockedDiscoveries.includes(def.unlock)) {
+      return;
+    }
 
-    const currentLevel = this.state.upgradeLevels[upgradeID] ?? 0;
+    const levelMap = isFontPerk ? this.state.timbrePerks : this.state.upgradeLevels;
+    const currentLevel = levelMap[upgradeID] ?? 0;
     if (currentLevel >= def.max) return;
 
     const targetPurchases =
@@ -670,8 +757,12 @@ export class Simulation {
     }
 
     if (purchased > 0) {
-      this.state.upgradeLevels[upgradeID] = level;
-      this.cachedStats = new StatSheet(this.content, this.state.upgradeLevels);
+      levelMap[upgradeID] = level;
+      this.cachedStats = new StatSheet(
+        this.content,
+        this.state.upgradeLevels,
+        this.state.timbrePerks
+      );
       syncMiteCount(this.state, this.cachedStats, this.content.constants);
       syncPylonCount(this.state, this.cachedStats, this.content);
       syncSecondaryBells(this.state, this.cachedStats, this.content);

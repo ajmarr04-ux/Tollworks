@@ -487,6 +487,209 @@
       "effects": [{ "stat": "feature.loom_accent", "op": "unlock", "value": 1.0 }],
       "touches": ["hum", "damage"],
       "unlock": "discovery.seal4_broken"
+    },
+    {
+      "id": "timbre.head_start_striker",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.head_start_striker.name",
+      "max": 1,
+      "cost": { "currency": "timbre", "base": 1.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.head_start_striker", "op": "unlock", "value": 1.0 }],
+      "touches": ["striker"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.bell_resonance",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.bell_resonance.name",
+      "max": 10,
+      "cost": { "currency": "timbre", "base": 1.0, "growth": 2.0 },
+      "effects": [{ "stat": "bell.great.a0", "op": "mul", "value": 1.1 }],
+      "touches": ["damage"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.starting_mites",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.starting_mites.name",
+      "max": 1,
+      "cost": { "currency": "timbre", "base": 2.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.head_start_mites", "op": "unlock", "value": 1.0 }],
+      "touches": ["mites"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.heirloom_bell",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.heirloom_bell.name",
+      "max": 1,
+      "cost": { "currency": "timbre", "base": 3.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.heirloom_bell", "op": "unlock", "value": 1.0 }],
+      "touches": ["interference", "damage"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.sky_pitch",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.sky_pitch.name",
+      "max": 1,
+      "cost": { "currency": "timbre", "base": 5.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.sky_pitch", "op": "unlock", "value": 1.0 }],
+      "touches": ["resonance", "interference"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.echoing_sleep",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.echoing_sleep.name",
+      "max": 1,
+      "cost": { "currency": "timbre", "base": 2.0, "growth": 1.0 },
+      "effects": [{ "stat": "offline.efficiency", "op": "set", "value": 1.0 }],
+      "touches": ["economy"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.global_harmonic",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.global_harmonic.name",
+      "max": 10,
+      "cost": { "currency": "timbre", "base": 2.0, "growth": 2.2 },
+      "effects": [{ "stat": "timbre.global_mult", "op": "mul", "value": 1.15 }],
+      "touches": ["damage"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.shard_abundance",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.shard_abundance.name",
+      "max": 10,
+      "cost": { "currency": "timbre", "base": 2.0, "growth": 2.2 },
+      "effects": [{ "stat": "timbre.yield_mult", "op": "mul", "value": 1.15 }],
+      "touches": ["economy"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.deep_interference",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.deep_interference.name",
+      "max": 4,
+      "cost": { "currency": "timbre", "base": 4.0, "growth": 2.5 },
+      "effects": [{ "stat": "timbre.gamma_bonus", "op": "add", "value": 0.05 }],
+      "touches": ["interference"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.swift_regrowth",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.swift_regrowth.name",
+      "max": 5,
+      "cost": { "currency": "timbre", "base": 2.0, "growth": 2.0 },
+      "effects": [{ "stat": "crystal.regrow_mult", "op": "mul", "value": 0.85 }],
+      "touches": ["economy"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.endless_crescendo",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.endless_crescendo.name",
+      "max": 5,
+      "cost": { "currency": "timbre", "base": 3.0, "growth": 2.2 },
+      "effects": [{ "stat": "hum.crescendo_duration", "op": "add", "value": 2.0 }],
+      "touches": ["hum"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.quick_breath",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.quick_breath.name",
+      "max": 4,
+      "cost": { "currency": "timbre", "base": 3.0, "growth": 2.2 },
+      "effects": [{ "stat": "hum.crescendo_cooldown", "op": "add", "value": -8.0 }],
+      "touches": ["hum"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.polished_memory",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.polished_memory.name",
+      "max": 1,
+      "cost": { "currency": "timbre", "base": 2.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.head_start_polish", "op": "unlock", "value": 1.0 }],
+      "touches": ["echoes"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.pylon_blueprint",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.pylon_blueprint.name",
+      "max": 1,
+      "cost": { "currency": "timbre", "base": 4.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.head_start_pylon", "op": "unlock", "value": 1.0 }],
+      "touches": ["upper_chambers"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.forge_embers",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.forge_embers.name",
+      "max": 5,
+      "cost": { "currency": "timbre", "base": 2.0, "growth": 2.0 },
+      "effects": [{ "stat": "forge.smelt_rate", "op": "mul", "value": 1.25 }],
+      "touches": ["economy"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.secondary_resonance",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.secondary_resonance.name",
+      "max": 5,
+      "cost": { "currency": "timbre", "base": 3.0, "growth": 2.2 },
+      "effects": [{ "stat": "bell.secondary.a0_mult", "op": "mul", "value": 1.15 }],
+      "touches": ["damage"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.mite_stride",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.mite_stride.name",
+      "max": 5,
+      "cost": { "currency": "timbre", "base": 2.0, "growth": 2.0 },
+      "effects": [
+        { "stat": "mite.speed", "op": "mul", "value": 1.15 },
+        { "stat": "mite.carry", "op": "mul", "value": 1.15 }
+      ],
+      "touches": ["mites"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.moss_ward",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.moss_ward.name",
+      "max": 5,
+      "cost": { "currency": "timbre", "base": 2.0, "growth": 2.0 },
+      "effects": [{ "stat": "moss.spread_interval", "op": "mul", "value": 1.3 }],
+      "touches": ["echoes"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.loom_memory",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.loom_memory.name",
+      "max": 1,
+      "cost": { "currency": "timbre", "base": 6.0, "growth": 1.0 },
+      "effects": [{ "stat": "feature.head_start_loom", "op": "unlock", "value": 1.0 }],
+      "touches": ["striker", "interference"],
+      "unlock": "discovery.lid_broken"
+    },
+    {
+      "id": "timbre.first_echo",
+      "structure": "font",
+      "nameKey": "upgrade.timbre.first_echo.name",
+      "max": 3,
+      "cost": { "currency": "timbre", "base": 1.0, "growth": 2.0 },
+      "effects": [{ "stat": "recast.starting_quartz", "op": "add", "value": 200.0 }],
+      "touches": ["economy"],
+      "unlock": "discovery.lid_broken"
     }
   ]
 }

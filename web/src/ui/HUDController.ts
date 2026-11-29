@@ -1,6 +1,6 @@
 import {
   DISCOVERY_CAPTIONS,
-  M4_STRUCTURES,
+  M5_STRUCTURES,
   TOUCHES_LABELS,
   UPGRADE_DISPLAY
 } from '../core/content';
@@ -8,10 +8,18 @@ import { LOOM_CUSTOM_SLOTS, LOOM_STEPS, PEAL_PRESETS } from '../core/loomSystem'
 import { formatNumber } from '../core/numberFormat';
 import type { Simulation } from '../core/simulation';
 import { StatSheet } from '../core/statSheet';
-import type { BuyCount, Pitch, UpgradeDef } from '../core/types';
+import type {
+  BasePitch,
+  BuyCount,
+  OfflineProgressReport,
+  Pitch,
+  RecastVariant,
+  UpgradeDef
+} from '../core/types';
 import {
   canAfford,
   PITCH_ORDER,
+  RECAST_VARIANTS,
   upgradeCostForLevel,
   upgradeCurrencyForLevel,
   upgradeSecondaryCostForLevel,
@@ -38,7 +46,15 @@ const STRUCTURE_ICONS: Record<string, string> = {
   scraper_den:
     '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 20 4"></path><path d="M15 4h5v5"></path><path d="M4 15v5h5"></path></svg>',
   forge:
-    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18l-2 7H5l-2-7z"></path><path d="M7 17v3h10v-3"></path><path d="M12 3c1.5 2 2 3.5 0 5-2-1.5-1.5-3 0-5z"></path></svg>'
+    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18l-2 7H5l-2-7z"></path><path d="M7 17v3h10v-3"></path><path d="M12 3c1.5 2 2 3.5 0 5-2-1.5-1.5-3 0-5z"></path></svg>',
+  font:
+    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v6"></path><path d="M5 10h14a7 7 0 0 1-14 0z"></path><path d="M8 21h8"></path><path d="M12 17v4"></path></svg>'
+};
+
+const VARIANT_LABELS: Record<RecastVariant, string> = {
+  inverted_gravity: 'Inverted Gravity',
+  wandering_moss: 'Wandering Moss',
+  mirrored_walls: 'Mirrored Walls'
 };
 
 const CURRENCY_SHORT: Record<string, string> = {
@@ -57,7 +73,8 @@ const PITCH_LABEL: Record<Pitch, string> = {
   amber: 'Amber (D)',
   cobalt: 'Cobalt (E)',
   verdigris: 'Verdigris (G)',
-  violet: 'Violet (A)'
+  violet: 'Violet (A)',
+  sky: 'Sky (∞)'
 };
 
 const PITCH_HEX: Record<Pitch, string> = {
@@ -65,7 +82,8 @@ const PITCH_HEX: Record<Pitch, string> = {
   amber: '#F2A93B',
   cobalt: '#3E6BF2',
   verdigris: '#3FBF9A',
-  violet: '#A46BF2'
+  violet: '#A46BF2',
+  sky: '#9EE4FF'
 };
 
 export interface HUDCallbacks {
@@ -77,7 +95,7 @@ export interface HUDCallbacks {
   onConfigurePylon: (id: number, delay?: number, pitch?: Pitch | null) => void;
   onFocusWorldY: (y: number) => void;
   onFocusPylon: (id: number) => void;
-  onSetSmeltRecipe: (pitchA: Pitch, pitchB: Pitch) => void;
+  onSetSmeltRecipe: (pitchA: BasePitch, pitchB: BasePitch) => void;
   onQueueSmelt: (count: BuyCount) => void;
   onSetAutoSmelt: (enabled: boolean) => void;
   onToggleLoomCell: (bellID: number, step: number, accentOnly?: boolean) => void;
@@ -85,6 +103,7 @@ export interface HUDCallbacks {
   onSavePealSlot: (slotIndex: number) => void;
   onLoadPealSlot: (slotIndex: number) => void;
   onToggleLoom: (enabled: boolean) => void;
+  onRecast: (variant?: RecastVariant) => void;
   onHighlightSystem: (tag: string) => void;
   onToggleSound: () => boolean;
   onSettingsChanged: (settings: UserSettings) => void;
@@ -112,6 +131,8 @@ export class HUDController {
   private readonly lichenValue = document.getElementById('lichen-value') as HTMLElement;
   private readonly alloyItem = document.getElementById('alloy-item') as HTMLElement;
   private readonly alloyValue = document.getElementById('alloy-value') as HTMLElement;
+  private readonly timbreItem = document.getElementById('timbre-item') as HTMLElement;
+  private readonly timbreValue = document.getElementById('timbre-value') as HTMLElement;
   private readonly miteBadge = document.getElementById('mite-badge') as HTMLElement;
   private readonly captionBanner = document.getElementById('caption-banner') as HTMLElement;
   private readonly sliceCompleteBadge = document.getElementById(
@@ -136,6 +157,24 @@ export class HUDController {
   private readonly loomPresetsEl = document.getElementById('loom-presets') as HTMLElement;
   private readonly loomGridEl = document.getElementById('loom-grid') as HTMLElement;
   private readonly loomFooterEl = document.getElementById('loom-footer') as HTMLElement;
+
+  private readonly endingModal = document.getElementById('ending-modal') as HTMLElement;
+  private readonly endingStatsLine = document.getElementById('ending-stats-line') as HTMLElement;
+  private readonly btnEndingContinue = document.getElementById(
+    'btn-ending-continue'
+  ) as HTMLButtonElement;
+
+  private readonly offlineModal = document.getElementById('offline-modal') as HTMLElement;
+  private readonly offlineSummary = document.getElementById('offline-summary') as HTMLElement;
+  private readonly offlineEarningsList = document.getElementById(
+    'offline-earnings-list'
+  ) as HTMLElement;
+  private readonly btnCloseOffline = document.getElementById(
+    'btn-close-offline'
+  ) as HTMLButtonElement;
+  private readonly btnCollectOffline = document.getElementById(
+    'btn-collect-offline'
+  ) as HTMLButtonElement;
 
   private readonly structureDock = document.getElementById('structure-dock') as HTMLElement;
   private readonly dockStrip = document.getElementById('dock-strip') as HTMLElement;
@@ -168,6 +207,9 @@ export class HUDController {
 
   private readonly dockButtons = new Map<string, HTMLButtonElement>();
   private openStructureID: string | null = null;
+  private recastArmed = false;
+  private selectedRecastVariant: RecastVariant | null = null;
+  private onEndingContinueCallback: (() => void) | null = null;
   private renderedSheetStructure: string | null = null;
   private activePylonPopoverID: number | null = null;
   private loomOpen = false;
@@ -272,6 +314,49 @@ export class HUDController {
 
     this.structureSheet.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.pylonPopover.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    this.btnEndingContinue.addEventListener('click', () => {
+      this.endingModal.classList.add('hidden');
+      const cb = this.onEndingContinueCallback;
+      this.onEndingContinueCallback = null;
+      if (cb) cb();
+    });
+
+    const closeOffline = () => this.offlineModal.classList.add('hidden');
+    this.btnCloseOffline.addEventListener('click', closeOffline);
+    this.btnCollectOffline.addEventListener('click', closeOffline);
+  }
+
+  showEndingOverlay(sim: Simulation, onReturnToCavern: () => void): void {
+    const elapsedSec = Math.max(0, Math.round(sim.snapshot.stats.runElapsedSec));
+    const mins = Math.floor(elapsedSec / 60);
+    const secs = elapsedSec % 60;
+    const recastText =
+      sim.snapshot.recastCount > 0 ? ` · Recast #${sim.snapshot.recastCount}` : '';
+    this.endingStatsLine.textContent = `Run time: ${mins}m ${String(secs).padStart(2, '0')}s${recastText}`;
+    this.onEndingContinueCallback = onReturnToCavern;
+    this.endingModal.classList.remove('hidden');
+  }
+
+  showOfflineCard(report: OfflineProgressReport): void {
+    if (report.totalShards <= 0) return;
+    const sci = this.settings.scientificNotation;
+    const mins = Math.floor(report.clampedSeconds / 60);
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    const timeStr = hrs > 0 ? `${hrs}h ${remMins}m` : `${Math.max(1, remMins)}m`;
+    const effPct = Math.round(report.efficiency * 100);
+    this.offlineSummary.textContent = `Away for ${timeStr} (${effPct}% idle efficiency, capped at 12h).`;
+    this.offlineEarningsList.innerHTML = '';
+    for (const pitch of PITCH_ORDER) {
+      const amt = report.earnings[pitch] ?? 0;
+      if (amt <= 0) continue;
+      const row = document.createElement('div');
+      row.className = 'offline-earning-row';
+      row.innerHTML = `<span class="offline-pitch"><span class="curr-dot ${pitch}"></span>${PITCH_LABEL[pitch]}</span><strong>+${formatNumber(amt, sci)} ${CURRENCY_SHORT[pitch]}</strong>`;
+      this.offlineEarningsList.appendChild(row);
+    }
+    this.offlineModal.classList.remove('hidden');
   }
 
   openStructure(structureID: string): void {
@@ -281,7 +366,8 @@ export class HUDController {
     }
     this.openStructureID = structureID;
     this.renderedSheetStructure = null;
-    const meta = M4_STRUCTURES.find((s) => s.id === structureID);
+    this.recastArmed = false;
+    const meta = M5_STRUCTURES.find((s) => s.id === structureID);
     this.sheetTitle.textContent = meta?.name ?? structureID;
     this.structureSheet.classList.remove('hidden');
   }
@@ -359,7 +445,7 @@ export class HUDController {
     }
 
     this.currencyChip.classList.toggle('hidden', !hasStruck);
-    this.sliceCompleteBadge.classList.toggle('hidden', state.unlockedChambers < 6);
+    this.sliceCompleteBadge.classList.toggle('hidden', !state.lidBroken);
 
     if (hasStruck) {
       this.quartzValue.textContent = formatNumber(state.currencies.quartz, sci);
@@ -394,6 +480,11 @@ export class HUDController {
       this.alloyItem.classList.toggle('hidden', !showAlloy);
       if (showAlloy) this.alloyValue.textContent = formatNumber(state.currencies.alloy, sci);
 
+      const showTimbre =
+        state.lidBroken || state.recastCount > 0 || (state.currencies.timbre ?? 0) > 0;
+      this.timbreItem.classList.toggle('hidden', !showTimbre);
+      if (showTimbre) this.timbreValue.textContent = formatNumber(state.currencies.timbre ?? 0, sci);
+
       if (state.mites.length > 0) {
         this.miteBadge.classList.remove('hidden');
         this.miteBadge.textContent = `· ${state.mites.length} ${state.mites.length === 1 ? 'Mite' : 'Mites'}`;
@@ -411,8 +502,11 @@ export class HUDController {
 
     // Update bottom Structure Dock
     let unlockedStructures = 0;
-    for (const struct of M4_STRUCTURES) {
-      const unlocked = state.unlockedDiscoveries.includes(struct.unlockDiscovery);
+    for (const struct of M5_STRUCTURES) {
+      const unlocked =
+        struct.id === 'font'
+          ? state.unlockedDiscoveries.includes(struct.unlockDiscovery) || state.recastCount > 0
+          : state.unlockedDiscoveries.includes(struct.unlockDiscovery);
       let btn = this.dockButtons.get(struct.id);
       if (!unlocked) {
         if (btn) btn.classList.add('hidden');
@@ -456,8 +550,13 @@ export class HUDController {
     let count = 0;
     for (const def of sim.content.upgrades) {
       if (def.structure !== structureID) continue;
-      if (def.unlock && !state.unlockedDiscoveries.includes(def.unlock)) continue;
-      const level = state.upgradeLevels[def.id] ?? 0;
+      const isFont = def.structure === 'font';
+      if (isFont) {
+        if (!state.unlockedDiscoveries.includes(def.unlock) && state.recastCount === 0) continue;
+      } else if (def.unlock && !state.unlockedDiscoveries.includes(def.unlock)) {
+        continue;
+      }
+      const level = (isFont ? state.timbrePerks[def.id] : state.upgradeLevels[def.id]) ?? 0;
       if (level >= def.max) continue;
       const cost = upgradeCostForLevel(def, level);
       const curr = upgradeCurrencyForLevel(def, level);
@@ -490,7 +589,10 @@ export class HUDController {
       const row = this.sheetCards.querySelector<HTMLElement>(`[data-upgrade-row="${def.id}"]`);
       if (!row) continue;
 
-      const unlocked = !def.unlock || state.unlockedDiscoveries.includes(def.unlock);
+      const isFont = def.structure === 'font';
+      const unlocked = isFont
+        ? state.unlockedDiscoveries.includes(def.unlock) || state.recastCount > 0
+        : !def.unlock || state.unlockedDiscoveries.includes(def.unlock);
       const meta = UPGRADE_DISPLAY[def.id];
       const titleEl = row.querySelector('.card-title') as HTMLElement;
       const lvlEl = row.querySelector('.card-lvl') as HTMLElement;
@@ -514,7 +616,7 @@ export class HUDController {
       row.classList.remove('locked');
       touchesRow.classList.remove('hidden');
 
-      const level = state.upgradeLevels[def.id] ?? 0;
+      const level = (isFont ? state.timbrePerks[def.id] : state.upgradeLevels[def.id]) ?? 0;
       const isMaxed = level >= def.max;
       titleEl.textContent = meta?.title ?? def.id;
       lvlEl.textContent = `${level}/${def.max}`;
@@ -527,7 +629,12 @@ export class HUDController {
         row.classList.remove('affordable');
       } else {
         const currentText = meta ? meta.formatStat(sim.stats) : '';
-        const nextStats = StatSheet.previewNextLevel(sim.content, state.upgradeLevels, def.id);
+        const nextStats = StatSheet.previewNextLevel(
+          sim.content,
+          state.upgradeLevels,
+          def.id,
+          state.timbrePerks
+        );
         const nextText = meta ? meta.formatStat(nextStats) : '';
         deltaEl.textContent = currentText && nextText ? `${currentText} → ${nextText}` : '';
 
@@ -563,6 +670,7 @@ export class HUDController {
     this.sheetControls.innerHTML = '';
     this.sheetControls.classList.add('hidden');
     const maxPitches = Math.min(state.unlockedChambers, PITCH_ORDER.length);
+    const skyUnlocked = sim.stats.isUnlocked('feature.sky_pitch');
 
     if (structureID === 'tuning_hall') {
       this.sheetControls.classList.remove('hidden');
@@ -575,8 +683,9 @@ export class HUDController {
           : 'Great Bell Pitch';
       const group = document.createElement('div');
       group.className = 'ctrl-btn-group';
-      for (let i = 0; i < maxPitches; i++) {
-        const pitch = PITCH_ORDER[i];
+      const availablePitches: Pitch[] = PITCH_ORDER.slice(0, maxPitches);
+      if (skyUnlocked) availablePitches.push('sky');
+      for (const pitch of availablePitches) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `ctrl-pill ${state.greatBellPitch === pitch ? 'active' : ''}`;
@@ -586,6 +695,58 @@ export class HUDController {
       }
       row.append(label, group);
       this.sheetControls.appendChild(row);
+    } else if (structureID === 'font') {
+      this.sheetControls.classList.remove('hidden');
+      const pending = sim.pendingTimbre;
+      const summary = document.createElement('div');
+      summary.className = 'ctrl-row';
+      const variantText =
+        state.activeVariants.length > 0
+          ? state.activeVariants.map((v) => VARIANT_LABELS[v]).join(' · ')
+          : 'None yet';
+      summary.innerHTML = `<span>Recasts: <strong>${state.recastCount}</strong> · Pending: <strong>+${formatNumber(pending, sci)} Ti</strong></span><span class="font-variants-tag">Variants: ${variantText}</span>`;
+      this.sheetControls.appendChild(summary);
+
+      const varRow = document.createElement('div');
+      varRow.className = 'ctrl-row';
+      const varLabel = document.createElement('span');
+      varLabel.textContent = 'Next Variant';
+      const varGroup = document.createElement('div');
+      varGroup.className = 'ctrl-btn-group';
+      for (const v of RECAST_VARIANTS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `ctrl-pill ${this.selectedRecastVariant === v ? 'active' : ''}`;
+        btn.textContent = VARIANT_LABELS[v];
+        btn.addEventListener('click', () => {
+          this.selectedRecastVariant = this.selectedRecastVariant === v ? null : v;
+          this.recastArmed = false;
+        });
+        varGroup.appendChild(btn);
+      }
+      varRow.append(varLabel, varGroup);
+      this.sheetControls.appendChild(varRow);
+
+      const actionRow = document.createElement('div');
+      actionRow.className = 'ctrl-row';
+      const canRecast = state.lidBroken || state.recastCount > 0;
+      const recastBtn = document.createElement('button');
+      recastBtn.type = 'button';
+      recastBtn.className = `action-btn ${this.recastArmed ? 'danger-armed' : ''}`;
+      recastBtn.disabled = !canRecast;
+      recastBtn.textContent = this.recastArmed
+        ? `Tap again to Recast (+${formatNumber(pending, sci)} Ti)`
+        : `Recast Cavern (+${formatNumber(pending, sci)} Ti)`;
+      recastBtn.addEventListener('click', () => {
+        if (!this.recastArmed) {
+          this.recastArmed = true;
+          return;
+        }
+        this.recastArmed = false;
+        this.callbacks.onRecast(this.selectedRecastVariant ?? undefined);
+      });
+      actionRow.appendChild(recastBtn);
+      this.sheetControls.appendChild(actionRow);
     } else if (structureID === 'listening_post') {
       this.sheetControls.classList.remove('hidden');
       const ls = sim.listeningStats;

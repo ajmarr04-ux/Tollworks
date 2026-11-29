@@ -8,13 +8,20 @@ export class StatSheet {
   private readonly values: Map<string, number>;
   private readonly unlocks: Set<string>;
 
-  constructor(content: ContentDB, upgradeLevels: Record<string, number>) {
+  constructor(
+    content: ContentDB,
+    upgradeLevels: Record<string, number>,
+    timbrePerks: Record<string, number> = {}
+  ) {
     const base = StatSheet.baseValues(content);
     const flags = new Set<string>();
 
     const active: Array<[UpgradeDef, number, boolean]> = [];
     for (const upgrade of content.upgrades) {
-      const level = upgradeLevels[upgrade.id] ?? 0;
+      const level =
+        upgrade.structure === 'font'
+          ? (timbrePerks[upgrade.id] ?? upgradeLevels[upgrade.id] ?? 0)
+          : (upgradeLevels[upgrade.id] ?? 0);
       if (level > 0) {
         const clamped = Math.min(level, upgrade.max);
         const hasUnlock = upgrade.effects.some((e) => e.op === 'unlock' && e.value !== 0);
@@ -103,12 +110,15 @@ export class StatSheet {
       base.set('interference.window', Math.min(win, 0.21));
     }
     const gamma = base.get('interference.gamma');
+    const timbreGamma = base.get('timbre.gamma_bonus') ?? 0;
     if (gamma !== undefined) {
-      base.set('interference.gamma', Math.min(gamma, 2.0));
+      base.set('interference.gamma', Math.min(gamma, 2.0) + timbreGamma);
     }
     const crescCD = base.get('hum.crescendo_cooldown');
     if (crescCD !== undefined) {
-      base.set('hum.crescendo_cooldown', Math.max(crescCD, c.hum.minCrescendoCooldown));
+      const hasQuickBreath = (timbrePerks['timbre.quick_breath'] ?? 0) > 0;
+      const floor = hasQuickBreath ? 12.0 : c.hum.minCrescendoCooldown;
+      base.set('hum.crescendo_cooldown', Math.max(crescCD, floor));
     }
     const pylonGain = base.get('pylon.gain');
     if (pylonGain !== undefined) {
@@ -126,6 +136,10 @@ export class StatSheet {
     if (secBells !== undefined) {
       base.set('forge.secondary_bells', Math.min(secBells, c.forge.secondarySockets.length));
     }
+    const offlineEff = base.get('offline.efficiency');
+    if (offlineEff !== undefined) {
+      base.set('offline.efficiency', Math.min(Math.max(offlineEff, 0), 1.0));
+    }
 
     this.values = base;
     this.unlocks = flags;
@@ -142,10 +156,16 @@ export class StatSheet {
   static previewNextLevel(
     content: ContentDB,
     upgradeLevels: Record<string, number>,
-    upgradeID: string
+    upgradeID: string,
+    timbrePerks: Record<string, number> = {}
   ): StatSheet {
+    const def = content.upgradesByID.get(upgradeID);
+    if (def?.structure === 'font') {
+      const nextPerks = { ...timbrePerks, [upgradeID]: (timbrePerks[upgradeID] ?? 0) + 1 };
+      return new StatSheet(content, upgradeLevels, nextPerks);
+    }
     const nextLevels = { ...upgradeLevels, [upgradeID]: (upgradeLevels[upgradeID] ?? 0) + 1 };
-    return new StatSheet(content, nextLevels);
+    return new StatSheet(content, nextLevels, timbrePerks);
   }
 
   private static baseValues(content: ContentDB): Map<string, number> {
@@ -183,7 +203,13 @@ export class StatSheet {
       ['moss.lacquer_level', 0],
       ['scraper.scrape_time', c.moss.baseScrapeTime],
       ['forge.smelt_rate', 1.0],
-      ['forge.secondary_bells', 0]
+      ['forge.secondary_bells', 0],
+      ['timbre.global_mult', 1.0],
+      ['timbre.yield_mult', 1.0],
+      ['timbre.gamma_bonus', 0],
+      ['crystal.regrow_mult', 1.0],
+      ['offline.efficiency', c.offline.baseEfficiency],
+      ['recast.starting_quartz', 0]
     ]);
   }
 }

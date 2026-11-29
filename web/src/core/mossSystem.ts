@@ -65,19 +65,25 @@ export class MossSystem {
     dt: number,
     events: GameEvent[]
   ): void {
-    if (state.unlockedChambers < 4) return;
+    const wanderingMoss = state.activeVariants?.includes('wandering_moss') ?? false;
+    if (!wanderingMoss && state.unlockedChambers < 4) return;
 
     const cfg = content.constants.moss;
     const chamberH = content.constants.world.chamberHeight;
     const maxSegIndex = Math.max(0, Math.floor((state.unlockedChambers * chamberH) / cfg.segmentHeight) - 1);
 
-    // Seed initial 3 Chamber 4 points upon first reaching Chamber 4
+    // Seed initial points upon reaching Chamber 4 (or immediately in Chamber 1 under wandering_moss)
     if (!state.mossSeeded) {
       state.mossSeeded = true;
       const seeded = new Set<string>(state.mossSegments);
-      for (const s of cfg.seedSegments) {
-        if (s.index <= maxSegIndex) {
-          seeded.add(mossKey(s.side, s.index));
+      if (wanderingMoss && state.unlockedChambers < 4) {
+        const idx = Math.min(8, maxSegIndex);
+        seeded.add(mossKey('left', idx));
+      } else {
+        for (const s of cfg.seedSegments) {
+          if (s.index <= maxSegIndex) {
+            seeded.add(mossKey(s.side, s.index));
+          }
         }
       }
       state.mossSegments = [...seeded].sort();

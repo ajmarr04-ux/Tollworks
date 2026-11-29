@@ -37,7 +37,7 @@ export interface StructureMeta {
   unlockDiscovery: string;
 }
 
-export const M4_STRUCTURES: readonly StructureMeta[] = [
+export const M5_STRUCTURES: readonly StructureMeta[] = [
   { id: 'great_bell', name: 'Great Bell', shortName: 'Bell', unlockDiscovery: 'discovery.first_strike' },
   { id: 'mite_burrow', name: 'Mite Burrow', shortName: 'Mites', unlockDiscovery: 'discovery.mite_burrow' },
   { id: 'striker_arm', name: 'Striker Arm', shortName: 'Striker', unlockDiscovery: 'discovery.striker_arm' },
@@ -46,11 +46,13 @@ export const M4_STRUCTURES: readonly StructureMeta[] = [
   { id: 'listening_post', name: 'Listening Post', shortName: 'Listen', unlockDiscovery: 'discovery.seal1_broken' },
   { id: 'pylon_workshop', name: 'Pylon Workshop', shortName: 'Pylons', unlockDiscovery: 'discovery.seal2_broken' },
   { id: 'scraper_den', name: 'Scraper Den', shortName: 'Scrapers', unlockDiscovery: 'discovery.first_moss' },
-  { id: 'forge', name: 'The Forge', shortName: 'Forge', unlockDiscovery: 'discovery.seal3_broken' }
+  { id: 'forge', name: 'The Forge', shortName: 'Forge', unlockDiscovery: 'discovery.seal3_broken' },
+  { id: 'font', name: 'The Font', shortName: 'Font', unlockDiscovery: 'discovery.lid_broken' }
 ];
 
-export const M3_STRUCTURES = M4_STRUCTURES.slice(0, 7);
-export const M2_STRUCTURES = M4_STRUCTURES.slice(0, 4);
+export const M4_STRUCTURES = M5_STRUCTURES.slice(0, 9);
+export const M3_STRUCTURES = M5_STRUCTURES.slice(0, 7);
+export const M2_STRUCTURES = M5_STRUCTURES.slice(0, 4);
 
 export interface UpgradeDisplayMeta {
   title: string;
@@ -301,6 +303,106 @@ export const UPGRADE_DISPLAY: Record<string, UpgradeDisplayMeta> = {
     title: 'Accent',
     lockedHint: '1.5× Cell',
     formatStat: (s) => (s.isUnlocked('feature.loom_accent') ? '1.5× Accent' : 'Locked')
+  },
+  'timbre.head_start_striker': {
+    title: 'Clockwork Memory',
+    lockedHint: 'Start w/ Striker',
+    formatStat: (s) => (s.isUnlocked('feature.head_start_striker') ? 'Striker Kept' : 'Locked')
+  },
+  'timbre.bell_resonance': {
+    title: 'Bell Resonance',
+    lockedHint: '+10% A₀/lvl',
+    formatStat: (s) => `A₀ ${s.value('bell.great.a0').toFixed(1)}`
+  },
+  'timbre.starting_mites': {
+    title: 'Waking Burrow',
+    lockedHint: '5 Starting Mites',
+    formatStat: (s) => (s.isUnlocked('feature.head_start_mites') ? '5 Mites Start' : 'Locked')
+  },
+  'timbre.heirloom_bell': {
+    title: 'Heirloom Bell',
+    lockedHint: 'Keep 1st Sec. Bell',
+    formatStat: (s) => (s.isUnlocked('feature.heirloom_bell') ? '1 Bell Kept' : 'Locked')
+  },
+  'timbre.sky_pitch': {
+    title: 'Sky Pitch',
+    lockedHint: '6th Pitch (R=0.5)',
+    formatStat: (s) => (s.isUnlocked('feature.sky_pitch') ? 'Sky Unlocked' : 'Locked')
+  },
+  'timbre.echoing_sleep': {
+    title: 'Echoing Sleep',
+    lockedHint: '100% Offline',
+    formatStat: (s) => `${Math.round(s.value('offline.efficiency') * 100)}% Offline`
+  },
+  'timbre.global_harmonic': {
+    title: 'Global Harmonic',
+    lockedHint: '×1.15 Strain/lvl',
+    formatStat: (s) => `×${s.value('timbre.global_mult').toFixed(2)} Strain`
+  },
+  'timbre.shard_abundance': {
+    title: 'Shard Abundance',
+    lockedHint: '×1.15 Yield/lvl',
+    formatStat: (s) => `×${s.value('timbre.yield_mult').toFixed(2)} Yield`
+  },
+  'timbre.deep_interference': {
+    title: 'Deep Interference',
+    lockedHint: '+0.05 γ/lvl',
+    formatStat: (s) => `+${s.value('timbre.gamma_bonus').toFixed(2)} γ`
+  },
+  'timbre.swift_regrowth': {
+    title: 'Swift Regrowth',
+    lockedHint: 'Faster Sockets',
+    formatStat: (s) => `×${s.value('crystal.regrow_mult').toFixed(2)} Regrow`
+  },
+  'timbre.endless_crescendo': {
+    title: 'Endless Crescendo',
+    lockedHint: '+2s Crescendo',
+    formatStat: (s) => `${Math.round(s.value('hum.crescendo_duration'))}s Burst`
+  },
+  'timbre.quick_breath': {
+    title: 'Quick Breath',
+    lockedHint: '-8s Cooldown',
+    formatStat: (s) => `${Math.round(s.value('hum.crescendo_cooldown'))}s CD`
+  },
+  'timbre.polished_memory': {
+    title: 'Polished Memory',
+    lockedHint: 'Start w/ Echoes',
+    formatStat: (s) => (s.isUnlocked('feature.head_start_polish') ? 'Polish Kept' : 'Locked')
+  },
+  'timbre.pylon_blueprint': {
+    title: 'Pylon Blueprint',
+    lockedHint: 'Start w/ 1 Pylon',
+    formatStat: (s) => (s.isUnlocked('feature.head_start_pylon') ? '1 Pylon Kept' : 'Locked')
+  },
+  'timbre.forge_embers': {
+    title: 'Forge Embers',
+    lockedHint: '×1.25 Smelt/lvl',
+    formatStat: (s) => `×${s.value('forge.smelt_rate').toFixed(2)} Smelt`
+  },
+  'timbre.secondary_resonance': {
+    title: 'Secondary Resonance',
+    lockedHint: '×1.15 Sec. Bell',
+    formatStat: (s) => `×${s.value('bell.secondary.a0_mult').toFixed(2)} Sec. A₀`
+  },
+  'timbre.mite_stride': {
+    title: 'Mite Stride',
+    lockedHint: '+15% Speed/Carry',
+    formatStat: (s) => `${Math.round(s.value('mite.speed'))} u/s`
+  },
+  'timbre.moss_ward': {
+    title: 'Moss Ward',
+    lockedHint: 'Slower Moss',
+    formatStat: (s) => `${Math.round(s.value('moss.spread_interval'))}s Spread`
+  },
+  'timbre.loom_memory': {
+    title: 'Loom Memory',
+    lockedHint: 'Keep Peal Loom',
+    formatStat: (s) => (s.isUnlocked('feature.head_start_loom') ? 'Loom Kept' : 'Locked')
+  },
+  'timbre.first_echo': {
+    title: 'First Echo',
+    lockedHint: '+200 Q on Recast',
+    formatStat: (s) => `+${Math.round(s.value('recast.starting_quartz'))} Q Start`
   }
 };
 
@@ -324,7 +426,9 @@ export const TOUCHES_LABELS: Record<string, string> = {
   economy: 'Economy',
   upper_chambers: 'Upper',
   mirrors: 'Mirrors',
-  damper_moss: 'Damper Moss'
+  damper_moss: 'Damper Moss',
+  mites: 'Mites',
+  echoes: 'Echoes'
 };
 
 export function loadContentDB(): ContentDB {

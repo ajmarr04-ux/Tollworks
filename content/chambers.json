@@ -122,7 +122,7 @@
       "id": "chamber.the_lid",
       "nameKey": "chamber.the_lid.name",
       "pitch": "violet",
-      "sealHP": 20000000000.0,
+      "sealHP": 300000.0,
       "sealRequiredK": 4,
       "plainCrystalHP": 200000.0,
       "plainShardYield": 8.0,

@@ -1,5 +1,6 @@
 import { createDefaultForgeState } from '../core/forgeSystem';
 import { createDefaultLoomState } from '../core/loomSystem';
+import { createZeroBasePitchRecord } from '../core/recastSystem';
 import type { GameState } from '../core/types';
 import { CURRENT_SCHEMA_VERSION } from '../core/types';
 
@@ -82,6 +83,27 @@ export function migrateGameState(raw: Partial<GameState>): GameState | null {
       }
     }
     state.schemaVersion = 4;
+  }
+
+  // v4 -> v5: add M5 Ending, Lid, Font/Recast, Timbre perks, and Offline progress state
+  if (state.schemaVersion === 4) {
+    if (!state.runLifetimeCurrencies) {
+      state.runLifetimeCurrencies = { ...state.lifetimeCurrencies };
+    }
+    if (!state.timbrePerks) state.timbrePerks = {};
+    if (typeof state.lidBroken !== 'boolean') state.lidBroken = false;
+    if (typeof state.recastCount !== 'number') state.recastCount = 0;
+    if (!Array.isArray(state.activeVariants)) state.activeVariants = [];
+    if (!Array.isArray(state.savedPylonLayout)) state.savedPylonLayout = [];
+    if (!state.idleRatesByPitch) state.idleRatesByPitch = createZeroBasePitchRecord();
+    if (!state.stats) {
+      state.stats = {
+        totalLidBreaks: state.lidBroken ? 1 : 0,
+        fastestLidBreakSec: null,
+        runElapsedSec: (state.tick ?? 0) / 60
+      };
+    }
+    state.schemaVersion = 5;
   }
 
   return state;

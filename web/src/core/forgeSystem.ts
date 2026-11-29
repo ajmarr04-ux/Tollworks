@@ -2,12 +2,12 @@ import { binTotalValue, computePileDampeningAt } from './shardSystem';
 import type { StatSheet } from './statSheet';
 import { unlockDiscovery } from './strikerSystem';
 import type {
+  BasePitch,
   BuyCount,
   ContentDB,
   ForgeState,
   GameEvent,
   GameState,
-  Pitch,
   SecondaryBellState
 } from './types';
 import { canAfford, PITCH_ORDER } from './types';
@@ -57,7 +57,7 @@ export function syncSecondaryBells(
   }
 }
 
-export function setSmeltRecipe(state: GameState, pitchA: Pitch, pitchB: Pitch): void {
+export function setSmeltRecipe(state: GameState, pitchA: BasePitch, pitchB: BasePitch): void {
   if (pitchA === pitchB) return;
   const maxPitchIdx = Math.max(0, Math.min(state.unlockedChambers - 1, PITCH_ORDER.length - 1));
   const idxA = PITCH_ORDER.indexOf(pitchA);
@@ -168,6 +168,7 @@ export class ForgeSystem {
     if (completed > 0) {
       state.currencies.alloy = (state.currencies.alloy ?? 0) + completed;
       state.lifetimeCurrencies.alloy = (state.lifetimeCurrencies.alloy ?? 0) + completed;
+      state.runLifetimeCurrencies.alloy = (state.runLifetimeCurrencies.alloy ?? 0) + completed;
       unlockDiscovery('discovery.first_smelt', state, events);
       events.push({ type: 'alloySmelted', amount: completed });
     }

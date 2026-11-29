@@ -158,6 +158,10 @@ export class ShardSystem {
     }
   }
 
+  clear(): void {
+    this.shards = [];
+  }
+
   step(
     state: GameState,
     stats: StatSheet,
@@ -169,11 +173,14 @@ export class ShardSystem {
     const constants = content.constants;
     this.applyWaveTremor(state, stats, constants, activeWaves, dt);
 
-    const gravity = constants.shards.gravity;
+    const invertedGravity = state.activeVariants?.includes('inverted_gravity') ?? false;
+    const gravity = constants.shards.gravity * (invertedGravity ? -1 : 1);
     const drag = constants.shards.linearDrag;
     const restitution = constants.shards.restitution;
     const settleThreshold = constants.shards.settleSpeedThreshold;
     const worldW = constants.world.width;
+    const chamberH = constants.world.chamberHeight;
+    const ceilingY = Math.max(1, state.unlockedChambers) * chamberH - 16;
     const dragFactor = Math.max(0, 1 - drag * dt);
     const ledges = getUnlockedLedges(state, content);
 
@@ -193,6 +200,23 @@ export class ShardSystem {
       } else if (s.position.x > worldW - 4) {
         s.position.x = worldW - 4;
         s.velocity.x = -Math.abs(s.velocity.x) * restitution;
+      }
+
+      if (invertedGravity) {
+        // Under inverted gravity, shards rise and bounce off the ceiling before settling into floor/chute bins
+        if (s.position.y >= ceilingY) {
+          s.position.y = ceilingY;
+          const speed = Math.hypot(s.velocity.x, s.velocity.y);
+          if (speed < settleThreshold) {
+            const binIdx = this.binIndexForX(s.position.x, state.floorHeightmap);
+            this.addValueToBin(state.floorHeightmap, binIdx, s.pitch, s.value);
+            continue;
+          }
+          s.velocity.y = -Math.abs(s.velocity.y) * restitution;
+          s.velocity.x *= 0.85;
+        }
+        remaining.push(s);
+        continue;
       }
 
       // Check downward collision with any unlocked chamber ledge (Spec Section 4)
@@ -421,6 +445,7 @@ export class ShardSystem {
       if (amount > 0) {
         state.currencies[pitch] = (state.currencies[pitch] ?? 0) + amount;
         state.lifetimeCurrencies[pitch] = (state.lifetimeCurrencies[pitch] ?? 0) + amount;
+        state.runLifetimeCurrencies[pitch] = (state.runLifetimeCurrencies[pitch] ?? 0) + amount;
         events.push({ type: 'shardsBanked', pitch, amount });
       }
     }

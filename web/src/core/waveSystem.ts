@@ -2,6 +2,7 @@ import { isWallSegmentMossy } from './mossSystem';
 import type { StatSheet } from './statSheet';
 import type {
   ContentDB,
+  CrystalKind,
   GameEvent,
   GameState,
   Pitch,
@@ -91,7 +92,7 @@ export function transmissionFactor(
 }
 
 function shiftPitch(pitch: Pitch, delta: number, maxPitchIdx: number): Pitch {
-  if (delta === 0) return pitch;
+  if (delta === 0 || pitch === 'sky') return pitch;
   const idx = pitchIndex(pitch);
   const clamped = Math.min(Math.max(idx + delta, 0), Math.min(maxPitchIdx, PITCH_ORDER.length - 1));
   return PITCH_ORDER[clamped] ?? pitch;
@@ -166,6 +167,12 @@ export class WaveSystem {
     return this.waves;
   }
 
+  clear(): void {
+    this.waves = [];
+    this.hitTriples.clear();
+    this.hitBuffers.clear();
+  }
+
   topWavesForRendering(limit: number, currentTick: number, dt: number): Wave[] {
     if (this.waves.length <= limit) return [...this.waves];
     return [...this.waves]
@@ -209,11 +216,13 @@ export class WaveSystem {
     const speed =
       content.constants.waves.baseSpeed * (1 + content.constants.waves.pitchSpeedBonusPerIndex * pIdx);
 
-    const reflectionOrder = stats.isUnlocked('feature.echo_order2')
+    const hasMirroredVariant = state.activeVariants?.includes('mirrored_walls') ?? false;
+    const baseReflectionOrder = stats.isUnlocked('feature.echo_order2')
       ? 2
       : stats.isUnlocked('feature.echo_order1')
         ? 1
         : 0;
+    const reflectionOrder = hasMirroredVariant ? Math.max(baseReflectionOrder, 1) : baseReflectionOrder;
 
     const wave: Wave = {
       id: state.nextWaveID,
@@ -234,12 +243,16 @@ export class WaveSystem {
     const cap = content.constants.waves.maxActiveSimWaves;
     if (this.waves.length >= cap) {
       let lowestIdx = 0;
-      let lowestAmp = Infinity;
+      let lowestScore = Infinity;
       for (let i = 0; i < this.waves.length; i++) {
         const w = this.waves[i];
         const amp = waveAmplitude(w, Math.max(0, (state.tick - w.birthTick) * dt));
-        if (amp < lowestAmp) {
-          lowestAmp = amp;
+        // Protect primary Bell & Pylon waves from being evicted by crystal sympathy storms during Crescendo
+        const isPrimary =
+          w.sourceKind === 'bell' || w.sourceKind === 'secondaryBell' || w.sourceKind === 'pylon';
+        const score = isPrimary ? amp * 1000 : amp;
+        if (score < lowestScore) {
+          lowestScore = score;
           lowestIdx = i;
         }
       }
@@ -262,7 +275,11 @@ export class WaveSystem {
     const worldWidth = content.constants.world.width;
     const chamberH = content.constants.world.chamberHeight;
     const tau = content.constants.waves.apertureTransmission;
-    const reflectivity = stats.value('wall.reflectivity');
+    const hasMirroredVariant = state.activeVariants?.includes('mirrored_walls') ?? false;
+    const reflectivity = hasMirroredVariant
+      ? Math.max(stats.value('wall.reflectivity'), content.constants.recast.mirroredWallsMinReflectivity)
+      : stats.value('wall.reflectivity');
+    const directMult = hasMirroredVariant ? content.constants.recast.mirroredWallsDirectMultiplier : 1.0;
     const maxHops = Math.floor(stats.value('pylon.max_hops'));
     const maxUnlockedPitchIdx = Math.max(
       0,
@@ -295,7 +312,8 @@ export class WaveSystem {
       const originChamber = chamberIndexForY(wave.origin.y, chamberH);
 
       for (const img of images) {
-        const baseEffAmp = ampNow * img.ampMultiplier;
+        const variantAmpMult = img.imageIndex === 0 ? directMult : 1.0;
+        const baseEffAmp = ampNow * img.ampMultiplier * variantAmpMult;
         if (baseEffAmp <= 1e-6) continue;
 
         for (const crystal of state.crystals) {
@@ -345,7 +363,7 @@ export class WaveSystem {
           if (effAmp <= 1e-6) continue;
 
           // Mirror crystal (Spec Section 4): immediately re-emits at 0.8x keeping incoming pitch, hops + 1;
-          // only Cobalt waves deal strain (50% via archetype.strainMultiplier).
+          // only Cobalt (or Sky) waves deal strain (50% via archetype.strainMultiplier).
           if (crystal.kind === 'mirror') {
             if (wave.hops < maxHops) {
               const reemitA0 = effAmp * mirrorReemitMult;
@@ -360,12 +378,13 @@ export class WaveSystem {
                 });
               }
             }
-            if (img.pitch !== 'cobalt') {
+            if (img.pitch !== 'cobalt' && img.pitch !== 'sky') {
               continue;
             }
           }
 
-          const res = WaveSystem.resonance(img.pitch, crystal.pitch, stats, content);
+          const res = WaveSystem.resonance(img.pitch, crystal.pitch, stats, content, crystal.kind);
+          if (res <= 0) continue;
           const weightedAmp = effAmp * res;
 
           // Hollow crystal (Spec Section 4): takes no strain; stores A x R as charge (cap 6x HP).
@@ -403,6 +422,7 @@ export class WaveSystem {
     const gamma =
       stats.value('interference.gamma') +
       (state.crescendoRemaining > 0 ? content.constants.hum.crescendoGammaBonus : 0);
+    const timbreGlobalMult = Math.max(stats.value('timbre.global_mult'), 1.0);
 
     const sortedIDs = [...this.hitBuffers.keys()].sort((a, b) => a - b);
     for (const crystalID of sortedIDs) {
@@ -418,7 +438,7 @@ export class WaveSystem {
           sum += h.weightedAmp;
           if (h.generation > maxGeneration) maxGeneration = h.generation;
         }
-        const strain = k > 0 ? sum * Math.pow(k, gamma - 1) : 0;
+        const strain = k > 0 ? sum * Math.pow(k, gamma - 1) * timbreGlobalMult : 0;
         if (strain > 0) {
           applications.push({ crystalID, k, strain, maxGeneration });
         }
@@ -489,7 +509,21 @@ export class WaveSystem {
     }
   }
 
-  static resonance(wavePitch: Pitch, crystalPitch: Pitch, stats: StatSheet, content: ContentDB): number {
+  static resonance(
+    wavePitch: Pitch,
+    crystalPitch: Pitch,
+    stats: StatSheet,
+    content: ContentDB,
+    crystalKind?: CrystalKind
+  ): number {
+    // Sky pitch (post-Recast perk): resonates with every colour at R = 0.5 (Spec Section 7)
+    if (wavePitch === 'sky' || crystalPitch === 'sky') {
+      return content.constants.recast.skyResonance;
+    }
+    // The Lid (Spec Section 4): each band only takes strain from its own pitch
+    if (crystalKind === 'lid') {
+      return wavePitch === crystalPitch ? 1.0 : 0.0;
+    }
     const delta = Math.abs(pitchIndex(wavePitch) - pitchIndex(crystalPitch));
     if (delta === 0) return content.crystals.resonanceTable[0] ?? 1.0;
     if (delta === 1) return stats.value('resonance.delta1');

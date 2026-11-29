@@ -12,7 +12,8 @@ const PITCH_HEX: Record<Pitch, string> = {
   amber: '#F2A93B',
   cobalt: '#3E6BF2',
   verdigris: '#3FBF9A',
-  violet: '#A46BF2'
+  violet: '#A46BF2',
+  sky: '#9EE4FF'
 };
 
 const PITCH_RGB_STR: Record<Pitch, string> = {
@@ -20,7 +21,8 @@ const PITCH_RGB_STR: Record<Pitch, string> = {
   amber: '242, 169, 59',
   cobalt: '62, 107, 242',
   verdigris: '63, 191, 154',
-  violet: '164, 107, 242'
+  violet: '164, 107, 242',
+  sky: '158, 228, 255'
 };
 
 interface BurstEffect {
@@ -381,6 +383,7 @@ export class CavernRenderer {
     this.drawPylons(sim);
     this.drawShards(sim, interpDT);
     this.drawMites(sim);
+    this.drawFont(sim);
     this.drawSecondaryBells(sim);
     this.drawGreatBell(sim);
     this.drawSystemHighlight(sim);
@@ -439,12 +442,39 @@ export class CavernRenderer {
     const tints: Record<number, string> = {
       1: 'rgba(14, 17, 22, 0.0)',
       2: 'rgba(242, 169, 59, 0.03)',
-      3: 'rgba(62, 107, 242, 0.04)'
+      3: 'rgba(62, 107, 242, 0.04)',
+      4: 'rgba(63, 191, 154, 0.04)',
+      5: 'rgba(164, 107, 242, 0.045)',
+      6: 'rgba(158, 228, 255, 0.05)'
     };
     for (let ch = 1; ch <= maxCh; ch++) {
       const y0 = (ch - 1) * this.chamberHeight;
       ctx.fillStyle = tints[ch] ?? 'rgba(14, 17, 22, 0)';
       ctx.fillRect(8, y0, this.worldWidth - 16, this.chamberHeight);
+    }
+
+    // Daylight sky above the broken Lid (Spec Section 7: Ending)
+    if (sim.snapshot.lidBroken) {
+      const topY = MAX_IMPLEMENTED_CHAMBER * this.chamberHeight;
+      const skyGrad = ctx.createLinearGradient(0, topY - 40, 0, topY + 620);
+      skyGrad.addColorStop(0, 'rgba(255, 229, 176, 0.92)');
+      skyGrad.addColorStop(0.45, 'rgba(158, 224, 255, 0.96)');
+      skyGrad.addColorStop(1, 'rgba(72, 146, 224, 1.0)');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(-100, topY - 20, this.worldWidth + 200, 680);
+
+      // Warm sunlight shaft pouring down into Chamber 6
+      const shaftGrad = ctx.createLinearGradient(0, topY, 0, topY - 480);
+      shaftGrad.addColorStop(0, 'rgba(255, 244, 210, 0.32)');
+      shaftGrad.addColorStop(1, 'rgba(255, 244, 210, 0)');
+      ctx.fillStyle = shaftGrad;
+      ctx.beginPath();
+      ctx.moveTo(this.worldWidth * 0.5 - 75, topY);
+      ctx.lineTo(this.worldWidth * 0.5 + 75, topY);
+      ctx.lineTo(this.worldWidth * 0.5 + 150, topY - 480);
+      ctx.lineTo(this.worldWidth * 0.5 - 150, topY - 480);
+      ctx.closePath();
+      ctx.fill();
     }
 
     // Crescendo ambience along the cavern interior
@@ -744,11 +774,135 @@ export class CavernRenderer {
   private drawSeals(sim: Simulation): void {
     const maxCh = Math.min(sim.snapshot.unlockedChambers, MAX_IMPLEMENTED_CHAMBER);
     for (let ch = 1; ch <= maxCh; ch++) {
+      if (ch === 6) {
+        this.drawLid(sim);
+        continue;
+      }
       const seal = sim.snapshot.crystals.find((c) => c.socketID === sealSocketID(ch));
       if (seal) {
         this.drawSingleSeal(sim, seal, ch);
       }
     }
+  }
+
+  private drawLid(sim: Simulation): void {
+    const ctx = this.ctx;
+    const state = sim.snapshot;
+    const bands = state.crystals.filter((c) => c.kind === 'lid');
+    if (bands.length === 0) return;
+
+    const topY = 6 * this.chamberHeight;
+    const inCrescendo = state.crescendoRemaining > 0;
+
+    if (state.lidBroken) {
+      // Open sunlit aperture at the top of the world
+      const glow = ctx.createRadialGradient(
+        this.worldWidth * 0.5,
+        topY,
+        8,
+        this.worldWidth * 0.5,
+        topY,
+        140
+      );
+      glow.addColorStop(0, 'rgba(255, 248, 224, 0.72)');
+      glow.addColorStop(1, 'rgba(158, 228, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(this.worldWidth * 0.5, topY, 140, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    // Solid vaulted stone slab framing the 5 pitch bands
+    ctx.fillStyle = '#181E2B';
+    ctx.fillRect(8, topY - 68, this.worldWidth - 16, 68);
+    ctx.strokeStyle = inCrescendo ? 'rgba(242, 169, 59, 0.75)' : 'rgba(158, 228, 255, 0.25)';
+    ctx.lineWidth = inCrescendo ? 2.5 : 1.5;
+    ctx.strokeRect(8, topY - 68, this.worldWidth - 16, 68);
+
+    for (const band of bands) {
+      const rgb = PITCH_RGB_STR[band.pitch];
+      const hpRatio = band.maxHP > 0 ? Math.max(0, Math.min(1, band.hp / band.maxHP)) : 0;
+      const bw = 58;
+      const bh = 44;
+      const bx = band.position.x - bw * 0.5;
+      const by = band.position.y - bh * 0.5;
+
+      const flash = this.crystalFlashes.get(band.socketID)?.intensity ?? 0;
+
+      if (!band.isAlive) {
+        // Broken band glowing with incoming daylight
+        ctx.fillStyle = `rgba(255, 244, 210, ${inCrescendo ? 0.65 : 0.3})`;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = `rgba(${rgb}, 0.85)`;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(bx, by, bw, bh);
+      } else {
+        ctx.fillStyle = `rgba(${rgb}, ${0.22 + hpRatio * 0.35 + flash * 0.35})`;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = `rgba(${rgb}, ${0.65 + flash * 0.35})`;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, by, bw, bh);
+
+        // HP bar along bottom of band
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.7)';
+        ctx.fillRect(bx + 4, by + 4, bw - 8, 5);
+        ctx.fillStyle = PITCH_HEX[band.pitch];
+        ctx.fillRect(bx + 4, by + 4, (bw - 8) * hpRatio, 5);
+      }
+
+      // Draw pitch label & x4 requirement (flip Y for upright canvas text)
+      ctx.save();
+      ctx.translate(band.position.x, band.position.y + 4);
+      ctx.scale(1, -1);
+      ctx.font = '700 9px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = band.isAlive ? '#F3F6FA' : '#1A2232';
+      ctx.fillText(band.isAlive ? '×4' : 'OPEN', 0, 0);
+      ctx.restore();
+    }
+
+    // Header caption
+    ctx.save();
+    ctx.translate(this.worldWidth * 0.5, topY - 78);
+    ctx.scale(1, -1);
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = inCrescendo ? '#F2A93B' : '#9AA4B2';
+    ctx.fillText(
+      inCrescendo ? 'CRESCENDO ACTIVE — BREAK ALL 5 BANDS' : 'THE LID — REQUIRES CRESCENDO & ×4',
+      0,
+      0
+    );
+    ctx.restore();
+  }
+
+  private drawFont(sim: Simulation): void {
+    const state = sim.snapshot;
+    if (!state.lidBroken && state.recastCount === 0) return;
+    const ctx = this.ctx;
+    const x = this.worldWidth * 0.5;
+    const y = 8;
+
+    ctx.save();
+    const glow = ctx.createRadialGradient(x, y + 10, 4, x, y + 10, 44);
+    glow.addColorStop(0, 'rgba(158, 228, 255, 0.55)');
+    glow.addColorStop(1, 'rgba(158, 228, 255, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y + 10, 44, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Carved stone basin behind/beneath the Great Bell
+    ctx.fillStyle = '#1D283A';
+    ctx.strokeStyle = '#9EE4FF';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 4, 38, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawSingleSeal(sim: Simulation, seal: CrystalState, chamberIndex: number): void {

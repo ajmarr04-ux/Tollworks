@@ -39,6 +39,7 @@ public enum PlayerCommand: Codable, Sendable, Equatable {
     case setSmeltRecipe(pitchA: Pitch, pitchB: Pitch)
     case queueSmelt(count: BuyCount)
     case setAutoSmelt(enabled: Bool)
+    case recast(variant: RecastVariant?)
 }
 ```
 
@@ -53,6 +54,10 @@ public enum GameEvent: Sendable, Equatable {
     case hollowBurst(crystalID: Int, a0: Double)
     case sealStage(chamber: Int, stage: Int)
     case sealBlocked(chamber: Int, requiredK: Int)
+    case lidBandBroken(pitch: BasePitch, brokenCount: Int)
+    case lidBroken(elapsedSec: Double)
+    case recastCompleted(recastCount: Int, timbreEarned: Int, variant: RecastVariant)
+    case offlineProgressApplied(elapsedSeconds: Double, efficiency: Double, earnings: [BasePitch: Double])
     case trueStrike
     case beat
     case shardsBanked(pitch: Pitch, amount: Double)
@@ -78,8 +83,10 @@ public final class Simulation {
 
     public init(content: ContentDB, state: GameState)
     public func step(_ commands: [PlayerCommand]) -> [GameEvent]
+    public func applyOfflineElapsed(_ elapsedSeconds: Double) -> OfflineProgressReport
     public var snapshot: GameState { get }
     public var stats: StatSheet { get }
+    public var pendingTimbre: Int { get }
 
     // Transient read-only render snapshots (not persisted in GameState; Spec Section 11)
     public var activeWaves: [Wave] { get }

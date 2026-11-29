@@ -897,3 +897,84 @@ body {
   padding-top: 6px;
   border-top: 1px solid var(--border-subtle);
 }
+
+/* M5 — Timbre, Ending Credits, Offline Catch-Up & Font */
+.curr-dot.timbre {
+  background: linear-gradient(135deg, #9ee4ff, #fff3c4);
+  box-shadow: 0 0 8px rgba(158, 228, 255, 0.75);
+}
+
+.ending-sheet {
+  text-align: center;
+}
+
+.ending-sky-banner {
+  padding: 20px 14px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #4892e0 0%, #9ee0ff 55%, #ffe5b0 100%);
+  color: #132033;
+  margin-bottom: 14px;
+}
+
+.ending-title {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.ending-subtitle {
+  margin: 0;
+  font-size: 0.88rem;
+  opacity: 0.85;
+}
+
+.ending-credits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 4px 14px;
+}
+
+.credits-line {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #e6ecf5;
+}
+
+.credits-line.muted {
+  font-size: 0.82rem;
+  color: #9aa4b2;
+}
+
+.offline-earnings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.offline-earning-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 0.88rem;
+}
+
+.offline-pitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.font-variants-tag {
+  font-size: 0.75rem;
+  color: #9ee4ff;
+}
+
+.action-btn.danger-armed {
+  background: #d9534f;
+  color: #ffffff;
+}

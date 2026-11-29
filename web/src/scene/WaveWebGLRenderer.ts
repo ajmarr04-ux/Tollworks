@@ -12,7 +12,8 @@ const PITCH_RGB: Record<Pitch, [number, number, number]> = {
   amber: [0xf2 / 255, 0xa9 / 255, 0x3b / 255],
   cobalt: [0x3e / 255, 0x6b / 255, 0xf2 / 255],
   verdigris: [0x3f / 255, 0xbf / 255, 0x9a / 255],
-  violet: [0xa4 / 255, 0x6b / 255, 0xf2 / 255]
+  violet: [0xa4 / 255, 0x6b / 255, 0xf2 / 255],
+  sky: [0x9e / 255, 0xe4 / 255, 0xff / 255]
 };
 
 const VERTEX_SHADER = `

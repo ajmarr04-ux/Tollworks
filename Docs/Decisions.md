@@ -94,3 +94,25 @@ Per Spec Section 13 ("If a spec rule is ambiguous, choose the simplest reading, 
 - **Date:** 2026-11-29
 - **Context:** M4 adds Damper Moss (`mossSegments`, `mossSeeded`, `mossSpreadTimer`), `CrystalState.charge`, Scraper Mite fields (`targetMossKey`, `scrapeProgress`), `forge`, `secondaryBells`, `loom`, and `pendingBellEchoes` (Twin Strike).
 - **Decision:** Bump `CURRENT_SCHEMA_VERSION` to `4` and add automatic `v3 → v4` migration in `SaveManager.migrateGameState` so all historical v1/v2/v3 saves load cleanly into Chambers 4–5.
+
+## D-018: Per-Run Timbre Calculation & Head-Start Perks on Recast
+- **Date:** 2026-11-29
+- **Context:** Spec Section 7 defines `Timbre earned = floor(√(lifetime Q-equivalent / 10⁶))` with colour weights `Q=1, Am=10, Co=100, Vg=10³, Vi=10⁴`. Using cumulative lifetime totals across multiple Recasts would either double-count or force exponentially harder runs just to earn 1 additional Timbre.
+- **Decision:** Track `runLifetimeCurrencies` alongside all-time `lifetimeCurrencies` and compute `pendingTimbre = floor(√(runQEquivalent / 10⁶))` per run. On Recast, reset `runLifetimeCurrencies` and cavern progress, award `pendingTimbre`, scale future Seal/Lid HP by `8^recastCount`, activate a Recast variant (`inverted_gravity`, `wandering_moss`, or `mirrored_walls`), and immediately apply head-start Timbre perks (Striker, 5 Mites, Heirloom Secondary Bell, Polish Walls, Pylon, Peal Loom, Starting Quartz).
+
+## D-019: Lid Regrowth Outside Crescendo & Procedural Ending Birdsong
+- **Date:** 2026-11-29
+- **Context:** Spec Section 4 requires all 5 pitch-exclusive Lid bands (`k ≥ 4`) to break within a single Crescendo, regrowing at `10%/s` once Crescendo ends; Spec Section 7 plays non-pentatonic birdsong over the daylight ending.
+- **Decision:** Run `stepLidRegrow` whenever `!state.lidBroken && state.crescendoRemaining <= 0`, restoring damaged/broken Lid bands at `10% maxHP/s` and reviving them once `hp > 0`. Synthesize the ending birdsong procedurally in `WebAudioEngine.playBirdsong()` using non-pentatonic sine-glide phrases so the PWA remains lightweight with zero extra audio assets.
+
+## D-020: Schema v5 Migration for M5 Ending, Recast & Offline Progress
+- **Date:** 2026-11-29
+- **Context:** M5 adds `lidBroken`, `recastCount`, `activeVariants`, `timbrePerks`, `runLifetimeCurrencies`, `savedPylonLayout`, `idleRatesByPitch`, and `stats` (`totalLidBreaks`, `fastestLidBreakSec`, `runElapsedSec`).
+- **Decision:** Bump `CURRENT_SCHEMA_VERSION` to `5` and add automatic `v4 → v5` migration in `SaveManager.migrateGameState` so all historical v1–v4 saves upgrade seamlessly.
+
+## D-021: M5 Solvability Tuning (`expireMaxRadius` & Lid Band HP)
+- **Date:** 2026-11-29
+- **Context:** Running the M5 Lid Solvability Bot revealed two tuning mismatches against the 6-chamber cavern (`y = 4200`) and capped `bell.heavier_clapper` (`max = 30`, `a0 = 8,078`): (1) `expireMaxRadius = 2400 u` prevented floor-level waves from ever reaching Chamber 6 (`y = 4165`); (2) `2e10` HP per Lid band exceeded max single-Crescendo Chamber 5 output by ~4 orders of magnitude.
+- **Decision:** Raise `waves.expireMaxRadius` to `4500.0` in `content/constants.json` and tune `chamber.the_lid.sealHP` to `300,000` per band (`1.5M` total across 5 pitch-exclusive `k ≥ 4` bands inside a single Crescendo, scaling `×8` per Recast). Verified via the M5 Solvability Bot in `web/tests/pacing.test.ts`.
+
+

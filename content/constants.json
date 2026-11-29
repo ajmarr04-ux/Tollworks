@@ -14,7 +14,7 @@
     "baseSpeed": 300.0,
     "pitchSpeedBonusPerIndex": 0.08,
     "expireMinAmplitude": 0.5,
-    "expireMaxRadius": 2400.0,
+    "expireMaxRadius": 4500.0,
     "maxActiveSimWaves": 96,
     "maxDrawnWaves": 64,
     "maxAmplitudeMultiplierOfBell": 4.0,
@@ -130,5 +130,23 @@
     "idleThresholdSeconds": 60.0,
     "rollingWindowSeconds": 300.0,
     "fallbackRateMultiplier": 0.4
+  },
+  "lid": {
+    "regrowRatePerSecond": 0.10,
+    "recastHpMultiplier": 8.0,
+    "bandSpacing": 70.0
+  },
+  "recast": {
+    "timbreDivisor": 1000000.0,
+    "skyResonance": 0.5,
+    "mirroredWallsMinReflectivity": 0.65,
+    "mirroredWallsDirectMultiplier": 0.5,
+    "colorWeights": {
+      "quartz": 1.0,
+      "amber": 10.0,
+      "cobalt": 100.0,
+      "verdigris": 1000.0,
+      "violet": 10000.0
+    }
   }
 }

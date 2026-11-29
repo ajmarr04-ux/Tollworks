@@ -20,6 +20,7 @@ export class CameraController {
   private targetYBottom: number | null = null;
   private aspect = 700 / 390; // height / width
   private unlockedChambers = 1;
+  private lidBroken = false;
 
   constructor(worldWidth: number, chamberHeight: number) {
     this.worldWidth = worldWidth;
@@ -44,6 +45,17 @@ export class CameraController {
   setUnlockedChambers(count: number): void {
     this.unlockedChambers = Math.max(1, Math.min(count, MAX_IMPLEMENTED_CHAMBER));
     this.clampY();
+  }
+
+  setLidBroken(broken: boolean): void {
+    this.lidBroken = broken;
+    this.clampY();
+  }
+
+  panToDaylight(immediate = false): void {
+    this.lidBroken = true;
+    const skyY = MAX_IMPLEMENTED_CHAMBER * this.chamberHeight + 240;
+    this.panToWorldY(skyY, immediate);
   }
 
   getViewport(): CameraViewport {
@@ -131,7 +143,8 @@ export class CameraController {
   }
 
   private maxYBottom(): number {
-    const totalHeight = this.unlockedChambers * this.chamberHeight;
+    const skyBonus = this.lidBroken ? 520 : 0;
+    const totalHeight = this.unlockedChambers * this.chamberHeight + skyBonus;
     const vpHeight = (this.worldWidth / this.zoom) * this.aspect;
     return Math.max(0, totalHeight - vpHeight * 0.88);
   }

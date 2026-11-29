@@ -120,19 +120,31 @@ export function syncPylonCount(state: GameState, stats: StatSheet, content: Cont
   ];
 
   while (state.pylons.length < target) {
-    const id = state.pylons.length + 1;
+    const idx = state.pylons.length;
+    const id = idx + 1;
+    const saved = state.savedPylonLayout?.[idx];
     let chosen: Vec2 = { x: 195, y: 360 };
-    for (const cand of defaultCandidates) {
-      if (isValidPylonPosition(cand, id, state, content)) {
-        chosen = { x: cand.x, y: cand.y };
-        break;
+    if (saved && isValidPylonPosition(saved.position, id, state, content)) {
+      chosen = { x: saved.position.x, y: saved.position.y };
+    } else {
+      for (const cand of defaultCandidates) {
+        if (isValidPylonPosition(cand, id, state, content)) {
+          chosen = { x: cand.x, y: cand.y };
+          break;
+        }
       }
     }
+    const delay =
+      saved && stats.isUnlocked('feature.pylon_delay_dial')
+        ? Math.min(Math.max(saved.delay, content.constants.pylons.minDelay), content.constants.pylons.maxDelay)
+        : content.constants.pylons.baseDelay;
+    const outputPitch =
+      saved && stats.isUnlocked('feature.pylon_transposer') ? saved.outputPitch : null;
     state.pylons.push({
       id,
       position: chosen,
-      delay: content.constants.pylons.baseDelay,
-      outputPitch: null,
+      delay,
+      outputPitch,
       refractoryRemaining: 0,
       pendingEmissions: []
     });
@@ -175,6 +187,10 @@ export function configurePylon(
   if (pitch !== undefined && stats.isUnlocked('feature.pylon_transposer')) {
     if (pitch === null) {
       pylon.outputPitch = null;
+    } else if (pitch === 'sky') {
+      if (stats.isUnlocked('feature.sky_pitch')) {
+        pylon.outputPitch = 'sky';
+      }
     } else if (PITCH_ORDER.indexOf(pitch) < state.unlockedChambers) {
       pylon.outputPitch = pitch;
     }
@@ -183,6 +199,10 @@ export function configurePylon(
 
 export class PylonSystem {
   private absorbedTriples = new Set<string>();
+
+  clear(): void {
+    this.absorbedTriples.clear();
+  }
 
   step(
     state: GameState,

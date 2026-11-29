@@ -1,6 +1,7 @@
 import type { StatSheet } from './statSheet';
 import { unlockDiscovery } from './strikerSystem';
 import type {
+  BasePitch,
   ContentDB,
   GameEvent,
   GameState,
@@ -152,7 +153,7 @@ export class HumSystem {
 
   getStatsSnapshot(currentTick: number): ListeningStatsSnapshot {
     const windowSec = Math.min(Math.max(currentTick / 60, 1), 60);
-    const shardsPerSecByPitch: Record<Pitch, number> = {
+    const shardsPerSecByPitch: Record<BasePitch, number> = {
       quartz: 0,
       amber: 0,
       cobalt: 0,
@@ -160,7 +161,7 @@ export class HumSystem {
       violet: 0
     };
     for (const entry of this.shardLog) {
-      if (entry.pitch && entry.amount) {
+      if (entry.pitch && entry.pitch !== 'sky' && entry.amount) {
         shardsPerSecByPitch[entry.pitch] += entry.amount / windowSec;
       }
     }
@@ -214,5 +215,7 @@ export class HumSystem {
 
 export function shardYieldMultiplier(state: GameState, stats: StatSheet): number {
   const hMax = stats.value('hum.max_yield_bonus');
-  return 1 + Math.min(Math.max(state.humLevel, 0), 1) * Math.max(hMax, 0);
+  const humMult = 1 + Math.min(Math.max(state.humLevel, 0), 1) * Math.max(hMax, 0);
+  const timbreYieldMult = Math.max(stats.value('timbre.yield_mult'), 1.0);
+  return humMult * timbreYieldMult;
 }

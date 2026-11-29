@@ -343,6 +343,7 @@ export class MiteSystem {
         const lichenGain = constants.moss.lichenPerSegment;
         state.currencies.lichen = (state.currencies.lichen ?? 0) + lichenGain;
         state.lifetimeCurrencies.lichen = (state.lifetimeCurrencies.lichen ?? 0) + lichenGain;
+        state.runLifetimeCurrencies.lichen = (state.runLifetimeCurrencies.lichen ?? 0) + lichenGain;
 
         let verdigrisBonus = 0;
         if (stats.isUnlocked('feature.verdant_scrapings')) {
@@ -354,6 +355,8 @@ export class MiteSystem {
             state.currencies.verdigris = (state.currencies.verdigris ?? 0) + verdigrisBonus;
             state.lifetimeCurrencies.verdigris =
               (state.lifetimeCurrencies.verdigris ?? 0) + verdigrisBonus;
+            state.runLifetimeCurrencies.verdigris =
+              (state.runLifetimeCurrencies.verdigris ?? 0) + verdigrisBonus;
             events.push({ type: 'shardsBanked', pitch: 'verdigris', amount: verdigrisBonus });
           }
         }
@@ -402,11 +405,12 @@ export class MiteSystem {
   }
 
   private bankMiteLoad(mite: MiteState, state: GameState, events: GameEvent[]): void {
-    if (mite.carriedPitch && mite.carriedAmount > 0) {
+    if (mite.carriedPitch && mite.carriedPitch !== 'sky' && mite.carriedAmount > 0) {
       const p = mite.carriedPitch;
       const amt = mite.carriedAmount;
       state.currencies[p] = (state.currencies[p] ?? 0) + amt;
       state.lifetimeCurrencies[p] = (state.lifetimeCurrencies[p] ?? 0) + amt;
+      state.runLifetimeCurrencies[p] = (state.runLifetimeCurrencies[p] ?? 0) + amt;
       events.push({ type: 'shardsBanked', pitch: p, amount: amt });
     }
     mite.carriedPitch = null;

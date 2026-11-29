@@ -60,6 +60,10 @@
               <span class="curr-dot alloy" aria-hidden="true"></span>
               <span id="alloy-value" class="currency-value">0</span>
             </span>
+            <span id="timbre-item" class="curr-item hidden">
+              <span class="curr-dot timbre" aria-hidden="true"></span>
+              <span id="timbre-value" class="currency-value">0</span>
+            </span>
             <span id="mite-badge" class="mite-badge hidden"></span>
           </div>
 
@@ -101,7 +105,7 @@
         <div class="caption-stack">
           <p id="caption-banner" class="caption-banner">Best with sound &middot; Tap the bell</p>
           <p id="slice-complete-badge" class="slice-complete-badge hidden">
-            Seal 5 broken &middot; The Lid arrives in M5
+            The Lid is open &middot; Visit The Font to Recast
           </p>
         </div>
 
@@ -149,6 +153,39 @@
         <div id="loom-presets" class="loom-presets"></div>
         <div id="loom-grid" class="loom-grid"></div>
         <div id="loom-footer" class="loom-footer"></div>
+      </div>
+    </div>
+
+    <div id="ending-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ending-modal-title">
+      <div class="modal-sheet ending-sheet">
+        <div class="ending-sky-banner">
+          <h1 id="ending-modal-title" class="ending-title">Light. And a sound no one has made.</h1>
+          <p id="ending-subtitle" class="ending-subtitle">The Lid has given way to daylight.</p>
+        </div>
+        <div id="ending-credits" class="ending-credits">
+          <p class="credits-line"><strong>TOLLWORKS</strong></p>
+          <p class="credits-line">Every sound is a hammer.</p>
+          <p id="ending-stats-line" class="credits-line muted"></p>
+          <p class="credits-line muted">Your Peal Loom rings out across the open sky.</p>
+          <p class="credits-line muted">Below the Great Bell, The Font awaits.</p>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-ending-continue" class="action-btn" type="button">Return to Cavern</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="offline-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="offline-modal-title">
+      <div class="modal-sheet offline-sheet">
+        <div class="modal-header">
+          <h1 id="offline-modal-title" class="modal-title">The cavern kept ringing</h1>
+          <button id="btn-close-offline" class="icon-btn small" type="button" aria-label="Close">&times;</button>
+        </div>
+        <p id="offline-summary" class="modal-hint"></p>
+        <div id="offline-earnings-list" class="offline-earnings-list"></div>
+        <div class="modal-footer">
+          <button id="btn-collect-offline" class="action-btn" type="button">Collect</button>
+        </div>
       </div>
     </div>
 
