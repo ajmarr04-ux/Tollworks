@@ -1,0 +1,174 @@
+import { Simulation } from '../core/simulation';
+import type { Pitch, Wave } from '../core/types';
+import { waveAmplitude, waveRadius } from '../core/types';
+
+export const MAX_RENDERED_WAVES = 64;
+
+const PITCH_RGB: Record<Pitch, [number, number, number]> = {
+  quartz: [0xed / 255, 0xef / 255, 0xf5 / 255],
+  amber: [0xf2 / 255, 0xa9 / 255, 0x3b / 255],
+  cobalt: [0x3e / 255, 0x6b / 255, 0xf2 / 255],
+  verdigris: [0x3f / 255, 0xbf / 255, 0x9a / 255],
+  violet: [0xa4 / 255, 0x6b / 255, 0xf2 / 255]
+};
+
+const VERTEX_SHADER = `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`;
+
+const FRAGMENT_SHADER = `
+precision highp float;
+varying vec2 v_uv;
+
+uniform vec2 u_worldSize;
+uniform int u_waveCount;
+uniform vec4 u_wavePosRad[${MAX_RENDERED_WAVES}];
+uniform vec4 u_waveColorAlpha[${MAX_RENDERED_WAVES}];
+
+void main() {
+  vec2 worldPos = v_uv * u_worldSize;
+  vec3 accum = vec3(0.0);
+  float maxAlpha = 0.0;
+
+  for (int i = 0; i < ${MAX_RENDERED_WAVES}; i++) {
+    if (i >= u_waveCount) break;
+    vec4 pr = u_wavePosRad[i];
+    vec4 ca = u_waveColorAlpha[i];
+
+    float dist = length(worldPos - pr.xy);
+    float delta = abs(dist - pr.z);
+    float ringW = pr.w;
+
+    float core = 1.0 - smoothstep(ringW * 0.35, ringW * 0.95, delta);
+    float glow = (1.0 - smoothstep(ringW * 0.6, ringW * 3.0, delta)) * 0.38;
+    float intensity = clamp(core + glow, 0.0, 1.0) * ca.a;
+
+    accum += ca.rgb * intensity;
+    maxAlpha = max(maxAlpha, intensity);
+  }
+
+  gl_FragColor = vec4(accum, clamp(maxAlpha, 0.0, 1.0));
+}
+`;
+
+/**
+ * Full-screen WebGL fragment shader rendering up to 64 active luminous wave rings.
+ */
+export class WaveWebGLRenderer {
+  private readonly gl: WebGLRenderingContext | null;
+  private readonly program: WebGLProgram | null = null;
+  private readonly uWorldSize: WebGLUniformLocation | null = null;
+  private readonly uWaveCount: WebGLUniformLocation | null = null;
+  private readonly uWavePosRad: WebGLUniformLocation | null = null;
+  private readonly uWaveColorAlpha: WebGLUniformLocation | null = null;
+  private readonly posRadData = new Float32Array(MAX_RENDERED_WAVES * 4);
+  private readonly colorAlphaData = new Float32Array(MAX_RENDERED_WAVES * 4);
+  private readonly worldWidth: number;
+  private readonly worldHeight: number;
+
+  constructor(canvas: HTMLCanvasElement, worldWidth: number, worldHeight: number) {
+    this.worldWidth = worldWidth;
+    this.worldHeight = worldHeight;
+    const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false });
+    this.gl = gl;
+    if (!gl) return;
+
+    const vs = this.compile(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+    const fs = this.compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    if (!vs || !fs) return;
+
+    const program = gl.createProgram();
+    if (!program) return;
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+
+    this.program = program;
+    this.uWorldSize = gl.getUniformLocation(program, 'u_worldSize');
+    this.uWaveCount = gl.getUniformLocation(program, 'u_waveCount');
+    this.uWavePosRad = gl.getUniformLocation(program, 'u_wavePosRad');
+    this.uWaveColorAlpha = gl.getUniformLocation(program, 'u_waveColorAlpha');
+
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+      gl.STATIC_DRAW
+    );
+
+    const aPos = gl.getAttribLocation(program, 'a_pos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  }
+
+  get isReady(): boolean {
+    return this.gl !== null && this.program !== null;
+  }
+
+  resize(pixelWidth: number, pixelHeight: number): void {
+    if (!this.gl) return;
+    this.gl.viewport(0, 0, pixelWidth, pixelHeight);
+  }
+
+  render(waves: readonly Wave[], currentTick: number, interpFraction: number): void {
+    const gl = this.gl;
+    if (!gl || !this.program) return;
+
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    const count = Math.min(waves.length, MAX_RENDERED_WAVES);
+    if (count === 0) return;
+
+    const effTick = currentTick + interpFraction;
+    for (let i = 0; i < count; i++) {
+      const w = waves[i];
+      const age = Math.max(0, (effTick - w.birthTick) * Simulation.fixedDeltaTime);
+      const radius = waveRadius(w, age);
+      const amp = waveAmplitude(w, age);
+      const widthPx = Math.min(Math.max(1.5 + 1.2 * Math.log10(Math.max(amp, 1)), 1.5), 5.0);
+      const alpha = w.a0 > 0 ? Math.min(Math.max((amp / w.a0) * 0.8, 0), 0.85) : 0;
+      const rgb = PITCH_RGB[w.pitch];
+
+      const off = i * 4;
+      this.posRadData[off] = w.origin.x;
+      this.posRadData[off + 1] = w.origin.y;
+      this.posRadData[off + 2] = radius;
+      this.posRadData[off + 3] = widthPx;
+
+      this.colorAlphaData[off] = rgb[0];
+      this.colorAlphaData[off + 1] = rgb[1];
+      this.colorAlphaData[off + 2] = rgb[2];
+      this.colorAlphaData[off + 3] = alpha;
+    }
+
+    gl.useProgram(this.program);
+    gl.uniform2f(this.uWorldSize, this.worldWidth, this.worldHeight);
+    gl.uniform1i(this.uWaveCount, count);
+    gl.uniform4fv(this.uWavePosRad, this.posRadData);
+    gl.uniform4fv(this.uWaveColorAlpha, this.colorAlphaData);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  private compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
+    const shader = gl.createShader(type);
+    if (!shader) return null;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      gl.deleteShader(shader);
+      return null;
+    }
+    return shader;
+  }
+}

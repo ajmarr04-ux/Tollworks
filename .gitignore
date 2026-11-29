@@ -32,3 +32,7 @@ DerivedData/
 
 # Balance bot outputs
 *.csv
+
+# WebGL / PWA build artifacts
+web/node_modules/
+web/dist/
