@@ -1,17 +1,19 @@
 :root {
-  --bg-deep: #0e1116;
-  --bg-cavern: #1a2029;
-  --surface: rgba(14, 17, 22, 0.88);
-  --sheet-bg: rgba(16, 20, 28, 0.94);
-  --card-bg: #181f29;
-  --card-affordable: rgba(237, 239, 245, 0.14);
+  --bg-deep: #090c12;
+  --bg-cavern: #121824;
+  --surface: rgba(12, 16, 24, 0.86);
+  --sheet-bg: rgba(14, 18, 28, 0.94);
+  --card-bg: rgba(22, 29, 42, 0.88);
+  --card-affordable: rgba(214, 176, 112, 0.16);
   --quartz: #edeff5;
   --amber: #f2a93b;
-  --muted: #93a0b4;
+  --muted: #8f9eb5;
   --bronze: #d6b070;
+  --bronze-bright: #f2daa8;
   --danger: #e06c75;
-  --border-subtle: rgba(237, 239, 245, 0.14);
-  --border-active: rgba(237, 239, 245, 0.58);
+  --border-subtle: rgba(205, 220, 245, 0.13);
+  --border-brass: rgba(214, 176, 112, 0.36);
+  --border-active: rgba(242, 218, 168, 0.62);
 }
 
 * {
@@ -45,8 +47,9 @@ body {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, var(--bg-cavern) 0%, var(--bg-deep) 100%);
+  background: var(--bg-deep);
   position: relative;
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.85);
 }
 
 .cavern-stage {
@@ -55,6 +58,7 @@ body {
   width: 100%;
   overflow: hidden;
   cursor: pointer;
+  background: var(--bg-deep);
 }
 
 .stage-canvas {
@@ -65,14 +69,14 @@ body {
   display: block;
 }
 
-.wave-canvas {
+.cavern-canvas {
   z-index: 2;
-  pointer-events: none;
-  mix-blend-mode: screen;
 }
 
-.cavern-canvas {
-  z-index: 3;
+.wave-canvas {
+  z-index: 4;
+  pointer-events: none;
+  mix-blend-mode: screen;
 }
 
 .top-hud {
@@ -92,12 +96,15 @@ body {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: 6px 13px;
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid var(--border-subtle);
-  backdrop-filter: blur(8px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 4px 16px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
 }
 
 .quartz-dot {
@@ -108,15 +115,17 @@ body {
 }
 
 .currency-value {
-  font-size: 1rem;
+  font-size: 0.96rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
 }
 
 .mite-badge {
-  font-size: 0.78rem;
-  color: var(--muted);
+  font-size: 0.76rem;
+  color: var(--bronze-bright);
+  padding-left: 6px;
+  border-left: 1px solid var(--border-subtle);
   font-variant-numeric: tabular-nums;
 }
 
@@ -138,7 +147,15 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 3px 12px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
   transition: transform 0.1s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.icon-btn:hover {
+  border-color: var(--border-brass);
 }
 
 .icon-btn.small {
@@ -211,14 +228,17 @@ body {
   left: 8px;
   right: 8px;
   bottom: 8px;
-  max-height: 44%;
+  max-height: 45%;
   z-index: 15;
   display: flex;
   flex-direction: column;
   background: var(--sheet-bg);
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-brass);
+  border-radius: 15px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 12px 32px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(14px);
   overflow: hidden;
   cursor: default;
 }
@@ -229,12 +249,15 @@ body {
   gap: 8px;
   padding: 10px 12px 8px;
   border-bottom: 1px solid var(--border-subtle);
+  background: rgba(214, 176, 112, 0.04);
 }
 
 .sheet-title {
   margin: 0;
-  font-size: 0.92rem;
-  font-weight: 600;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--bronze-bright);
+  letter-spacing: 0.01em;
   flex: 1 1 auto;
 }
 
@@ -257,8 +280,8 @@ body {
 }
 
 .buy-mode-btn.active {
-  background: rgba(237, 239, 245, 0.18);
-  color: var(--quartz);
+  background: rgba(214, 176, 112, 0.22);
+  color: var(--bronze-bright);
 }
 
 .sheet-cards {
@@ -278,11 +301,16 @@ body {
   border-radius: 10px;
   border: 1px solid var(--border-subtle);
   background: var(--card-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .upgrade-card-row.affordable {
   border-color: var(--border-active);
-  background: rgba(237, 239, 245, 0.08);
+  background: rgba(214, 176, 112, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 200, 0.12),
+    0 2px 10px rgba(242, 169, 59, 0.08);
 }
 
 .upgrade-card-row.locked {
@@ -343,10 +371,11 @@ body {
 }
 
 .buy-btn.affordable {
-  background: var(--card-affordable);
+  background: linear-gradient(180deg, rgba(214, 176, 112, 0.28) 0%, rgba(168, 128, 66, 0.2) 100%);
   border-color: var(--border-active);
-  color: var(--quartz);
+  color: #fff8ea;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.2);
 }
 
 .buy-btn.affordable:active {
@@ -377,10 +406,11 @@ body {
 /* Bottom Structure Dock */
 .structure-dock {
   flex: 0 0 auto;
-  background: var(--bg-deep);
-  border-top: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #0d121c 0%, #080b10 100%);
+  border-top: 1px solid var(--border-brass);
   padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 8px);
   z-index: 16;
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.45);
 }
 
 .dock-strip {
@@ -403,6 +433,7 @@ body {
   align-items: center;
   gap: 3px;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: transform 0.08s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
@@ -413,10 +444,13 @@ body {
 .dock-btn.active {
   border-color: var(--border-active);
   background: var(--card-affordable);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 200, 0.16),
+    0 0 12px rgba(214, 176, 112, 0.16);
 }
 
 .dock-btn.has-affordable {
-  border-color: rgba(242, 169, 59, 0.52);
+  border-color: rgba(242, 169, 59, 0.56);
 }
 
 .dock-icon {
@@ -442,7 +476,7 @@ body {
   height: 17px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--amber);
+  background: linear-gradient(180deg, #ffd17a 0%, #e89b2d 100%);
   color: #0e1116;
   font-size: 0.65rem;
   font-weight: 700;
@@ -450,6 +484,7 @@ body {
   align-items: center;
   justify-content: center;
   font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 /* Settings & Save modal */
@@ -457,8 +492,8 @@ body {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(6, 8, 12, 0.76);
-  backdrop-filter: blur(6px);
+  background: rgba(5, 7, 12, 0.78);
+  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -468,13 +503,16 @@ body {
 .modal-sheet {
   width: 100%;
   max-width: 380px;
-  background: #141922;
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  background: linear-gradient(180deg, #161d2b 0%, #101520 100%);
+  border: 1px solid var(--border-brass);
+  border-radius: 15px;
   padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 48px rgba(0, 0, 0, 0.72);
 }
 
 .modal-header {
@@ -626,22 +664,25 @@ body {
 }
 
 .curr-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
+  width: 10px;
+  height: 10px;
   display: inline-block;
+  flex: 0 0 auto;
 }
 
 .curr-dot.quartz {
-  background: #edeff5;
+  background: linear-gradient(135deg, #ffffff 0%, #edeff5 55%, #8a98b0 100%);
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
 }
 
 .curr-dot.amber {
-  background: #f2a93b;
+  background: linear-gradient(135deg, #ffe0a3 0%, #f2a93b 55%, #9c5812 100%);
+  clip-path: polygon(50% 4%, 98% 92%, 2% 92%);
 }
 
 .curr-dot.cobalt {
-  background: #3e6bf2;
+  background: linear-gradient(135deg, #a6c4ff 0%, #3e6bf2 55%, #193482 100%);
+  clip-path: polygon(50% 0%, 92% 50%, 50% 100%, 8% 50%);
 }
 
 .dock-strip {
@@ -768,19 +809,23 @@ body {
 
 /* === M4 Currency Dots, Forge Controls & Peal Loom Sequencer === */
 .curr-dot.verdigris {
-  background: #3fbf9a;
+  background: radial-gradient(circle at 35% 30%, #b6fae2 0%, #3fbf9a 58%, #155846 100%);
+  border-radius: 999px;
 }
 
 .curr-dot.violet {
-  background: #a46bf2;
+  background: linear-gradient(135deg, #e5d0ff 0%, #a46bf2 55%, #4b2185 100%);
+  clip-path: polygon(50% 0%, 63% 34%, 98% 35%, 70% 57%, 80% 92%, 50% 71%, 20% 92%, 30% 57%, 2% 35%, 37% 34%);
 }
 
 .curr-dot.lichen {
-  background: #7cd47e;
+  background: radial-gradient(circle at 35% 30%, #b5f0b7 0%, #58b86a 62%, #245c34 100%);
+  border-radius: 65% 35% 65% 35%;
 }
 
 .curr-dot.alloy {
-  background: #e3b978;
+  background: linear-gradient(135deg, #fff0c8 0%, #e3b978 52%, #8a5e24 100%);
+  clip-path: polygon(18% 0%, 82% 0%, 100% 35%, 82% 100%, 18% 100%, 0% 35%);
 }
 
 .currency-chip {
@@ -798,7 +843,7 @@ body {
 
 .smelt-progress-fill {
   height: 100%;
-  background: #e3b978;
+  background: linear-gradient(90deg, #c99244 0%, #ffe0a3 100%);
   transition: width 0.1s linear;
 }
 
@@ -829,8 +874,9 @@ body {
   width: 100%;
   height: 108px;
   border-radius: 10px;
-  border: 1px solid var(--border-subtle);
-  background: #0b0e13;
+  border: 1px solid var(--border-brass);
+  background: radial-gradient(circle at 50% 90%, #172032 0%, #090c12 85%);
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.75);
 }
 
 .loom-presets {
@@ -868,23 +914,28 @@ body {
   background: rgba(255, 255, 255, 0.04);
   cursor: pointer;
   padding: 0;
+  transition: background-color 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
 }
 
 .loom-cell.beat {
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: rgba(214, 176, 112, 0.34);
+  background: rgba(214, 176, 112, 0.06);
 }
 
 .loom-cell.active {
-  background: rgba(164, 107, 242, 0.72);
-  border-color: #d6bcfa;
+  background: linear-gradient(180deg, rgba(182, 128, 255, 0.85) 0%, rgba(124, 72, 212, 0.85) 100%);
+  border-color: #e4d1ff;
+  box-shadow: 0 0 8px rgba(164, 107, 242, 0.45);
 }
 
 .loom-cell.accent {
-  box-shadow: inset 0 0 0 2px #f2a93b;
+  box-shadow:
+    inset 0 0 0 2px #ffd17a,
+    0 0 10px rgba(242, 169, 59, 0.55);
 }
 
 .loom-cell.playhead {
-  outline: 2px solid #edeff5;
+  outline: 2px solid #fff6e0;
   outline-offset: -1px;
 }
 
@@ -900,8 +951,9 @@ body {
 
 /* M5 — Timbre, Ending Credits, Offline Catch-Up & Font */
 .curr-dot.timbre {
-  background: linear-gradient(135deg, #9ee4ff, #fff3c4);
-  box-shadow: 0 0 8px rgba(158, 228, 255, 0.75);
+  background: linear-gradient(135deg, #ffffff 0%, #9ee4ff 52%, #ffe09e 100%);
+  clip-path: polygon(50% 0%, 66% 34%, 100% 50%, 66% 66%, 50% 100%, 34% 66%, 0% 50%, 34% 34%);
+  filter: drop-shadow(0 0 4px rgba(158, 228, 255, 0.85));
 }
 
 .ending-sheet {

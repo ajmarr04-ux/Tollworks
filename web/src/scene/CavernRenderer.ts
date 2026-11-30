@@ -1,39 +1,16 @@
 import { MAX_IMPLEMENTED_CHAMBER, sealSocketID } from '../core/crystalSystem';
-import { parseMossKey } from '../core/mossSystem';
 import { formatNumber } from '../core/numberFormat';
-import { apertureBoundaryForPosition, isValidPylonPosition } from '../core/pylonSystem';
-import { binTotalValue, getUnlockedLedges, heightmapBinHeight } from '../core/shardSystem';
+import { getUnlockedLedges } from '../core/shardSystem';
 import type { Simulation } from '../core/simulation';
-import type { CrystalState, GameEvent, Pitch, Vec2 } from '../core/types';
-import { PITCH_ORDER } from '../core/types';
+import type { CrystalState, GameEvent, Pitch } from '../core/types';
 import type { CameraViewport } from './CameraController';
+import { CrystalRenderer, type CrystalFlashEntry } from './CrystalRenderer';
+import { EntityRenderer, type PylonDragPreview } from './EntityRenderer';
+import { EnvironmentRenderer } from './EnvironmentRenderer';
+import { ParticleSystem } from './ParticleSystem';
+import { PITCH_HEX, ProceduralTextures } from './ProceduralTextures';
 
-const PITCH_HEX: Record<Pitch, string> = {
-  quartz: '#EDEFF5',
-  amber: '#F2A93B',
-  cobalt: '#3E6BF2',
-  verdigris: '#3FBF9A',
-  violet: '#A46BF2',
-  sky: '#9EE4FF'
-};
-
-const PITCH_RGB_STR: Record<Pitch, string> = {
-  quartz: '237, 239, 245',
-  amber: '242, 169, 59',
-  cobalt: '62, 107, 242',
-  verdigris: '63, 191, 154',
-  violet: '164, 107, 242',
-  sky: '158, 228, 255'
-};
-
-interface BurstEffect {
-  x: number;
-  y: number;
-  pitch: Pitch;
-  age: number;
-  duration: number;
-  maxRadius: number;
-}
+export type { PylonDragPreview } from './EntityRenderer';
 
 interface FloatingGlyph {
   x: number;
@@ -51,26 +28,27 @@ interface SystemHighlight {
   duration: number;
 }
 
-export interface PylonDragPreview {
-  pylonID: number;
-  position: Vec2;
-  valid: boolean;
-}
-
 /**
- * Retina 2D Canvas renderer for Chambers 1-5: cavern stone, apertures, ledges,
- * Prism walls, Damper Moss, distinct crystal silhouettes (Plain, Mirror, Hollow, Armored),
- * Seals 1-5 + "needs ×k" hints, floor & ledge shard piles, Carriers/Climbers/Scrapers,
- * Pylons + drag ghost preview, Secondary Bells, and Great Bell.
+ * Orchestrates the Retina 2D procedural cavern renderer across Chambers 1-6:
+ * - Startup-cached ProceduralTextures (basalt, masonry, hammered bronze, velvet moss, glow stamps)
+ * - EnvironmentRenderer (chamber arches, mineral veins, chiseled walls, ledges, chutes, god-rays)
+ * - CrystalRenderer (all 5 pitch silhouettes, faceted shading, Mirror/Hollow/Armored, Seals, Lid)
+ * - EntityRenderer (hammered-bronze bells, 9 architectural structures, Pylons, Mites, shards, moss)
+ * - ParticleSystem (pooled zero-GC splinters, sparks, chute glints, shockwave rings)
  */
 export class CavernRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly worldWidth: number;
   private readonly chamberHeight: number;
-  private readonly crystalFlashes = new Map<number, { intensity: number; k: number }>();
+  private readonly textures: ProceduralTextures;
+  private readonly envRenderer: EnvironmentRenderer;
+  private readonly crystalRenderer: CrystalRenderer;
+  private readonly entityRenderer: EntityRenderer;
+  private readonly particles: ParticleSystem;
+
+  private readonly crystalFlashes = new Map<number, CrystalFlashEntry>();
   private readonly pylonFlashes = new Map<number, number>();
   private readonly secondaryBellRecoils = new Map<number, number>();
-  private bursts: BurstEffect[] = [];
   private glyphs: FloatingGlyph[] = [];
   private highlight: SystemHighlight | null = null;
   private dragPreview: PylonDragPreview | null = null;
@@ -80,6 +58,7 @@ export class CavernRenderer {
   private chuteFlash = 0;
   private sealStageFlash = 0;
   private crescendoPulse = 0;
+  private elapsedSec = 0;
   private reduceMotion = false;
   private showDamageNumbers = false;
   private scientificNotation = false;
@@ -92,6 +71,12 @@ export class CavernRenderer {
     this.ctx = ctx;
     this.worldWidth = worldWidth;
     this.chamberHeight = chamberHeight;
+
+    this.textures = new ProceduralTextures(ctx);
+    this.envRenderer = new EnvironmentRenderer(worldWidth, chamberHeight, this.textures);
+    this.crystalRenderer = new CrystalRenderer(worldWidth, chamberHeight, this.textures);
+    this.entityRenderer = new EntityRenderer(worldWidth, this.textures);
+    this.particles = new ParticleSystem();
   }
 
   setReduceMotion(value: boolean): void {
@@ -209,24 +194,13 @@ export class CavernRenderer {
       case 'crystalFractured': {
         const crystal = sim.snapshot.crystals.find((c) => c.socketID === event.crystalID);
         if (crystal) {
-          this.bursts.push({
-            x: crystal.position.x,
-            y: crystal.position.y,
-            pitch: event.pitch,
-            age: 0,
-            duration: 0.28 + 0.04 * Math.min(event.k - 1, 3),
-            maxRadius: 34 + 8 * Math.min(event.k - 1, 4)
-          });
-          if (event.k >= 4 && !this.reduceMotion) {
-            this.bursts.push({
-              x: crystal.position.x,
-              y: crystal.position.y,
-              pitch: event.pitch,
-              age: 0,
-              duration: 0.52,
-              maxRadius: 110
-            });
-          }
+          this.particles.spawnCrystalShatter(
+            crystal.position.x,
+            crystal.position.y,
+            event.pitch,
+            event.k,
+            this.reduceMotion
+          );
         }
         break;
       }
@@ -234,14 +208,7 @@ export class CavernRenderer {
         const crystal = sim.snapshot.crystals.find((c) => c.socketID === event.crystalID);
         if (crystal) {
           this.crystalFlashes.set(event.crystalID, { intensity: 0.85, k: 2 });
-          this.bursts.push({
-            x: crystal.position.x,
-            y: crystal.position.y,
-            pitch: event.pitch,
-            age: 0,
-            duration: 0.22,
-            maxRadius: 28
-          });
+          this.particles.spawnRing(crystal.position.x, crystal.position.y, event.pitch, 0.24, 30, false);
         }
         break;
       }
@@ -265,14 +232,7 @@ export class CavernRenderer {
       case 'hollowBurst': {
         const crystal = sim.snapshot.crystals.find((c) => c.socketID === event.crystalID);
         if (crystal) {
-          this.bursts.push({
-            x: crystal.position.x,
-            y: crystal.position.y,
-            pitch: 'verdigris',
-            age: 0,
-            duration: 0.58,
-            maxRadius: 120
-          });
+          this.particles.spawnRing(crystal.position.x, crystal.position.y, 'verdigris', 0.58, 124, true);
         }
         break;
       }
@@ -315,23 +275,33 @@ export class CavernRenderer {
                 : event.chamber === 3
                   ? 'verdigris'
                   : 'violet';
-          this.bursts.push({
-            x: seal.position.x,
-            y: seal.position.y - 12,
-            pitch: event.stage >= 5 ? nextPitch : seal.pitch,
-            age: 0,
-            duration: 0.65,
-            maxRadius: event.stage >= 5 ? 180 : 95
-          });
+          this.particles.spawnCrystalShatter(
+            seal.position.x,
+            seal.position.y - 12,
+            event.stage >= 5 ? nextPitch : seal.pitch,
+            event.stage >= 5 ? 4 : 2,
+            this.reduceMotion
+          );
         }
         break;
       }
-      case 'trueStrike':
+      case 'trueStrike': {
         this.triggerBellRecoil(true);
+        this.particles.spawnBellSparks(
+          sim.content.constants.world.bellX,
+          30,
+          sim.snapshot.greatBellPitch,
+          true,
+          this.reduceMotion
+        );
         break;
-      case 'shardsBanked':
+      }
+      case 'shardsBanked': {
         this.chuteFlash = 1.0;
+        const w = sim.content.constants.world;
+        this.particles.spawnChuteGlints(w.leftChuteX, (w.rightChuteX + this.worldWidth) * 0.5, this.reduceMotion);
         break;
+      }
       default:
         break;
     }
@@ -402,22 +372,47 @@ export class CavernRenderer {
     ctx.scale(scaleX, -scaleY);
 
     this.decayEffects(dtFrame, sim.snapshot.crescendoRemaining > 0);
-    this.drawChamberBackdrops(sim);
-    this.drawWallsAndChutes(sim);
-    this.drawMossSegments(sim);
-    this.drawLedges(sim);
-    this.drawStructureFixtures(sim);
-    this.drawSeals(sim);
-    this.drawFloorHeightmap(sim);
-    this.drawCrystals(sim);
-    this.drawPylons(sim);
-    this.drawShards(sim, interpDT);
-    this.drawMites(sim);
-    this.drawFont(sim);
-    this.drawSecondaryBells(sim);
-    this.drawGreatBell(sim);
+
+    // 1. Procedural multi-chamber basalt backdrops, arches, dust motes, daylight sky
+    this.envRenderer.drawBackdrops(
+      ctx,
+      sim,
+      viewport,
+      this.elapsedSec,
+      this.crescendoPulse,
+      this.reduceMotion
+    );
+    // 2. Chiseled masonry walls, ceiling dividers, prism rims, grated chutes
+    this.envRenderer.drawWallsAndChutes(ctx, sim, this.elapsedSec, this.chuteFlash, this.reduceMotion);
+    // 3. Organic Damper Moss & cantilevered stone ledges
+    this.entityRenderer.drawMossSegments(ctx, sim, this.elapsedSec, this.reduceMotion);
+    this.envRenderer.drawLedges(ctx, sim);
+    // 4. Architectural in-world structures
+    this.entityRenderer.drawStructureFixtures(ctx, sim, this.elapsedSec, this.reduceMotion);
+    // 5. Vaulted Seals & 5-band Lid
+    this.crystalRenderer.drawSeals(ctx, sim, this.crystalFlashes, this.sealStageFlash);
+    // 6. Stratified multi-pitch floor crystal pile
+    this.entityRenderer.drawFloorHeightmap(ctx, sim);
+    // 7. Faceted crystals (all 5 silhouettes + archetypes)
+    this.crystalRenderer.drawCrystals(ctx, sim, this.crystalFlashes, this.elapsedSec, this.reduceMotion);
+    // 8. Pylons, tumbling faceted shards, shaded Mites, Font, Secondary Bells, Great Bell
+    this.entityRenderer.drawPylons(
+      ctx,
+      sim,
+      this.pylonFlashes,
+      this.dragPreview,
+      this.selectedPylonID,
+      this.elapsedSec,
+      this.reduceMotion
+    );
+    this.entityRenderer.drawShards(ctx, sim, interpDT);
+    this.entityRenderer.drawMites(ctx, sim);
+    this.entityRenderer.drawFont(ctx, sim, this.elapsedSec, this.reduceMotion);
+    this.entityRenderer.drawSecondaryBells(ctx, sim, this.secondaryBellRecoils);
+    this.entityRenderer.drawGreatBell(ctx, sim, this.bellRecoil, this.bellTrueFlash);
+    // 9. System highlights, pooled particle VFX, and floating glyphs
     this.drawSystemHighlight(sim);
-    this.drawBursts();
+    this.particles.draw(ctx);
     this.drawGlyphs();
 
     ctx.restore();
@@ -445,6 +440,7 @@ export class CavernRenderer {
   }
 
   private decayEffects(dt: number, inCrescendo: boolean): void {
+    this.elapsedSec += dt;
     this.bellRecoil = Math.max(0, this.bellRecoil - dt * 5.2);
     this.bellTrueFlash = Math.max(0, this.bellTrueFlash - dt * 3.5);
     this.chuteFlash = Math.max(0, this.chuteFlash - dt * 4.0);
@@ -474,999 +470,12 @@ export class CavernRenderer {
       if (this.highlight.remaining <= 0) this.highlight = null;
     }
 
-    this.bursts = this.bursts.filter((b) => {
-      b.age += dt;
-      return b.age < b.duration;
-    });
+    this.particles.update(dt);
 
     this.glyphs = this.glyphs.filter((g) => {
       g.age += dt;
       return g.age < g.duration;
     });
-  }
-
-  private drawChamberBackdrops(sim: Simulation): void {
-    const ctx = this.ctx;
-    const maxCh = Math.min(sim.snapshot.unlockedChambers, MAX_IMPLEMENTED_CHAMBER);
-
-    // Subtle per-chamber depth tinting
-    const tints: Record<number, string> = {
-      1: 'rgba(14, 17, 22, 0.0)',
-      2: 'rgba(242, 169, 59, 0.03)',
-      3: 'rgba(62, 107, 242, 0.04)',
-      4: 'rgba(63, 191, 154, 0.04)',
-      5: 'rgba(164, 107, 242, 0.045)',
-      6: 'rgba(158, 228, 255, 0.05)'
-    };
-    for (let ch = 1; ch <= maxCh; ch++) {
-      const y0 = (ch - 1) * this.chamberHeight;
-      ctx.fillStyle = tints[ch] ?? 'rgba(14, 17, 22, 0)';
-      ctx.fillRect(8, y0, this.worldWidth - 16, this.chamberHeight);
-    }
-
-    // Daylight sky above the broken Lid (Spec Section 7: Ending)
-    if (sim.snapshot.lidBroken) {
-      const topY = MAX_IMPLEMENTED_CHAMBER * this.chamberHeight;
-      const skyGrad = ctx.createLinearGradient(0, topY - 40, 0, topY + 620);
-      skyGrad.addColorStop(0, 'rgba(255, 229, 176, 0.92)');
-      skyGrad.addColorStop(0.45, 'rgba(158, 224, 255, 0.96)');
-      skyGrad.addColorStop(1, 'rgba(72, 146, 224, 1.0)');
-      ctx.fillStyle = skyGrad;
-      ctx.fillRect(-100, topY - 20, this.worldWidth + 200, 680);
-
-      // Warm sunlight shaft pouring down into Chamber 6
-      const shaftGrad = ctx.createLinearGradient(0, topY, 0, topY - 480);
-      shaftGrad.addColorStop(0, 'rgba(255, 244, 210, 0.32)');
-      shaftGrad.addColorStop(1, 'rgba(255, 244, 210, 0)');
-      ctx.fillStyle = shaftGrad;
-      ctx.beginPath();
-      ctx.moveTo(this.worldWidth * 0.5 - 75, topY);
-      ctx.lineTo(this.worldWidth * 0.5 + 75, topY);
-      ctx.lineTo(this.worldWidth * 0.5 + 150, topY - 480);
-      ctx.lineTo(this.worldWidth * 0.5 - 150, topY - 480);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Crescendo ambience along the cavern interior
-    if (sim.snapshot.crescendoRemaining > 0) {
-      const pulse = this.reduceMotion ? 0.5 : 0.5 + 0.5 * Math.sin(this.crescendoPulse);
-      const totalH = maxCh * this.chamberHeight;
-      ctx.fillStyle = `rgba(242, 169, 59, ${0.035 + 0.035 * pulse})`;
-      ctx.fillRect(8, 0, this.worldWidth - 16, totalH);
-    }
-  }
-
-  private drawWallsAndChutes(sim: Simulation): void {
-    const ctx = this.ctx;
-    const w = sim.content.constants.world;
-    const maxCh = Math.min(sim.snapshot.unlockedChambers, MAX_IMPLEMENTED_CHAMBER);
-    const totalH = maxCh * this.chamberHeight;
-    const refl = sim.stats.value('wall.reflectivity');
-    const prism = sim.snapshot.prismWalls;
-
-    // Stone side walls across all unlocked chambers
-    ctx.fillStyle = '#1E2530';
-    ctx.fillRect(0, 0, 8, totalH);
-    ctx.fillRect(this.worldWidth - 8, 0, 8, totalH);
-
-    // Chamber ceiling dividers leaving the 120u central aperture
-    const halfAp = w.apertureWidth * 0.5;
-    for (let ch = 1; ch <= maxCh; ch++) {
-      const ceilY = ch * this.chamberHeight - 16;
-      ctx.fillStyle = '#1E2530';
-      ctx.fillRect(0, ceilY, w.bellX - halfAp, 16);
-      ctx.fillRect(w.bellX + halfAp, ceilY, this.worldWidth - (w.bellX + halfAp), 16);
-    }
-
-    // Inner stone rims — specular glow from Echo, prismatic tint if Prism Wall enabled
-    const rimAlpha = 0.08 + refl * 0.72;
-    const rimWidth = 1.2 + refl * 2.2;
-
-    const drawRim = (x: number, isPrism: boolean) => {
-      ctx.save();
-      if (isPrism) {
-        const grad = ctx.createLinearGradient(0, 0, 0, totalH);
-        grad.addColorStop(0, `rgba(237, 239, 245, ${Math.max(rimAlpha, 0.55)})`);
-        grad.addColorStop(0.5, `rgba(242, 169, 59, ${Math.max(rimAlpha, 0.72)})`);
-        grad.addColorStop(1, `rgba(62, 107, 242, ${Math.max(rimAlpha, 0.75)})`);
-        ctx.fillStyle = grad;
-        ctx.shadowColor = '#3E6BF2';
-        ctx.shadowBlur = 10;
-      } else {
-        if (refl > 0.01) {
-          ctx.shadowColor = '#EDEFF5';
-          ctx.shadowBlur = 4 + refl * 10;
-        }
-        ctx.fillStyle = `rgba(237, 239, 245, ${rimAlpha})`;
-      }
-      ctx.fillRect(x, 0, rimWidth, totalH - 16);
-      ctx.restore();
-    };
-
-    drawRim(8, prism.left);
-    drawRim(this.worldWidth - 8 - rimWidth, prism.right);
-
-    // Chute recesses at x < 24 and x > 366 on floor
-    const rightW = this.worldWidth - w.rightChuteX;
-    ctx.fillStyle = '#07090D';
-    ctx.fillRect(0, 0, w.leftChuteX, 12);
-    ctx.fillRect(w.rightChuteX, 0, rightW, 12);
-
-    ctx.strokeStyle = 'rgba(130, 150, 180, 0.45)';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(0.6, 0.6, w.leftChuteX - 1.2, 11.4);
-    ctx.strokeRect(w.rightChuteX + 0.6, 0.6, rightW - 1.2, 11.4);
-
-    if (this.chuteFlash > 0.01) {
-      ctx.fillStyle = `rgba(237, 239, 245, ${0.42 * this.chuteFlash})`;
-      ctx.fillRect(0, 0, w.leftChuteX, 20);
-      ctx.fillRect(w.rightChuteX, 0, rightW, 20);
-    }
-  }
-
-  private drawLedges(sim: Simulation): void {
-    const ctx = this.ctx;
-    const ledges = getUnlockedLedges(sim.snapshot, sim.content);
-    for (const ledge of ledges) {
-      // Stone shelf
-      ctx.fillStyle = '#252E3C';
-      ctx.fillRect(ledge.xMin, ledge.y - 8, ledge.width, 8);
-      ctx.fillStyle = 'rgba(237, 239, 245, 0.22)';
-      ctx.fillRect(ledge.xMin, ledge.y - 1.5, ledge.width, 1.5);
-
-      // Stranded shard mound on ledge
-      const bin = sim.snapshot.ledgePiles[ledge.id];
-      if (!bin) continue;
-      const total = binTotalValue(bin);
-      if (total <= 0.05) continue;
-
-      let dominantPitch: Pitch = 'amber';
-      let bestVal = 0;
-      for (const p of PITCH_ORDER) {
-        const v = bin.values[p] ?? 0;
-        if (v > bestVal) {
-          bestVal = v;
-          dominantPitch = p;
-        }
-      }
-
-      const moundH = Math.min(4 + Math.log10(total + 1) * 9, 22);
-      const cx = (ledge.xMin + ledge.xMax) * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(ledge.xMin + 8, ledge.y);
-      ctx.quadraticCurveTo(cx, ledge.y + moundH * 1.4, ledge.xMax - 8, ledge.y);
-      ctx.closePath();
-      ctx.fillStyle = `rgba(${PITCH_RGB_STR[dominantPitch]}, 0.82)`;
-      ctx.fill();
-      ctx.strokeStyle = PITCH_HEX[dominantPitch];
-      ctx.lineWidth = 1.0;
-      ctx.stroke();
-    }
-  }
-
-  private drawStructureFixtures(sim: Simulation): void {
-    const ctx = this.ctx;
-    const unlocked = sim.snapshot.unlockedDiscoveries;
-
-    // Chamber 1: Mite Burrow
-    if (unlocked.includes('discovery.mite_burrow')) {
-      ctx.save();
-      ctx.translate(88, 0);
-      ctx.beginPath();
-      ctx.arc(0, 0, 14, 0, Math.PI, false);
-      ctx.closePath();
-      ctx.fillStyle = '#090C12';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(186, 196, 214, 0.35)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Chamber 1: Striker Arm
-    if (unlocked.includes('discovery.striker_arm')) {
-      const built = sim.stats.isUnlocked('feature.striker');
-      const swing = built ? Math.sin(sim.strikerBeatProgress * Math.PI * 2) * 0.25 : 0;
-      ctx.save();
-      ctx.translate(278, 30);
-      ctx.rotate(swing);
-      ctx.strokeStyle = built ? '#D6B070' : 'rgba(214, 176, 112, 0.38)';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(0, -14);
-      ctx.lineTo(-22, 6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(0, -14, 4, 0, Math.PI * 2);
-      ctx.fillStyle = built ? '#F2DAA8' : 'rgba(242, 218, 168, 0.45)';
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Chamber 1: Polishing Rig
-    if (unlocked.includes('discovery.polishing_rig')) {
-      const polished = sim.stats.isUnlocked('feature.echo_order1');
-      ctx.save();
-      ctx.translate(10, 325);
-      ctx.fillStyle = polished ? 'rgba(237, 239, 245, 0.72)' : 'rgba(237, 239, 245, 0.32)';
-      ctx.fillRect(0, -14, 6, 28);
-      ctx.beginPath();
-      ctx.arc(6, 0, 4.5, -Math.PI / 2, Math.PI / 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Chamber 2: Tuning Hall (left) & Listening Post (right)
-    if (unlocked.includes('discovery.seal1_broken')) {
-      // Tuning Hall tuning-fork shrine
-      ctx.save();
-      ctx.translate(58, 760);
-      ctx.strokeStyle = PITCH_HEX[sim.snapshot.greatBellPitch];
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(0, -14);
-      ctx.lineTo(0, 0);
-      ctx.moveTo(-7, 14);
-      ctx.lineTo(-7, 2);
-      ctx.quadraticCurveTo(-7, -2, 0, -2);
-      ctx.quadraticCurveTo(7, -2, 7, 2);
-      ctx.lineTo(7, 14);
-      ctx.stroke();
-      ctx.restore();
-
-      // Listening Post dish + Hum ring
-      ctx.save();
-      ctx.translate(332, 760);
-      const hum = sim.snapshot.humLevel;
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(242, 169, 59, ${0.12 + 0.45 * hum})`;
-      ctx.fill();
-      ctx.strokeStyle = hum >= 0.99 ? '#F2A93B' : 'rgba(237, 239, 245, 0.55)';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(0, 0, 5, 0, Math.PI * 2);
-      ctx.fillStyle = '#F2A93B';
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Chamber 3: Pylon Workshop
-    if (unlocked.includes('discovery.seal2_broken')) {
-      ctx.save();
-      ctx.translate(58, 1460);
-      ctx.strokeStyle = '#3E6BF2';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(0, 14);
-      ctx.lineTo(10, 0);
-      ctx.lineTo(0, -14);
-      ctx.lineTo(-10, 0);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(62, 107, 242, 0.22)';
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Chamber 4: Scraper Den (left) & Forge (right)
-    if (unlocked.includes('discovery.first_moss')) {
-      ctx.save();
-      ctx.translate(58, 2160);
-      ctx.fillStyle = 'rgba(63, 191, 154, 0.22)';
-      ctx.strokeStyle = '#3FBF9A';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(-6, -4);
-      ctx.lineTo(6, 4);
-      ctx.moveTo(-6, 4);
-      ctx.lineTo(6, -4);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    if (unlocked.includes('discovery.seal3_broken')) {
-      const smelting = sim.snapshot.forge.smeltQueue > 0;
-      ctx.save();
-      ctx.translate(332, 2160);
-      ctx.fillStyle = smelting ? 'rgba(242, 169, 59, 0.42)' : 'rgba(242, 169, 59, 0.16)';
-      ctx.strokeStyle = smelting ? '#F2A93B' : 'rgba(242, 169, 59, 0.65)';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(-12, -10);
-      ctx.lineTo(12, -10);
-      ctx.lineTo(9, 4);
-      ctx.lineTo(14, 10);
-      ctx.lineTo(-14, 10);
-      ctx.lineTo(-9, 4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  private drawMossSegments(sim: Simulation): void {
-    const segments = sim.snapshot.mossSegments;
-    if (segments.length === 0) return;
-    const ctx = this.ctx;
-    const segH = sim.content.constants.moss.segmentHeight;
-
-    ctx.save();
-    for (const key of segments) {
-      const parsed = parseMossKey(key);
-      if (!parsed) continue;
-      const y0 = parsed.index * segH;
-      const isLeft = parsed.side === 'left';
-      const x = isLeft ? 0 : this.worldWidth - 13;
-
-      ctx.fillStyle = 'rgba(42, 92, 68, 0.82)';
-      ctx.fillRect(x, y0, 13, segH);
-
-      // Organic mossy edge blobs
-      ctx.fillStyle = 'rgba(63, 191, 154, 0.42)';
-      const edgeX = isLeft ? 12 : this.worldWidth - 12;
-      for (let k = 0; k < 3; k++) {
-        const by = y0 + (k + 0.5) * (segH / 3);
-        ctx.beginPath();
-        ctx.arc(edgeX, by, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
-
-  private drawSeals(sim: Simulation): void {
-    const maxCh = Math.min(sim.snapshot.unlockedChambers, MAX_IMPLEMENTED_CHAMBER);
-    for (let ch = 1; ch <= maxCh; ch++) {
-      if (ch === 6) {
-        this.drawLid(sim);
-        continue;
-      }
-      const seal = sim.snapshot.crystals.find((c) => c.socketID === sealSocketID(ch));
-      if (seal) {
-        this.drawSingleSeal(sim, seal, ch);
-      }
-    }
-  }
-
-  private drawLid(sim: Simulation): void {
-    const ctx = this.ctx;
-    const state = sim.snapshot;
-    const bands = state.crystals.filter((c) => c.kind === 'lid');
-    if (bands.length === 0) return;
-
-    const topY = 6 * this.chamberHeight;
-    const inCrescendo = state.crescendoRemaining > 0;
-
-    if (state.lidBroken) {
-      // Open sunlit aperture at the top of the world
-      const glow = ctx.createRadialGradient(
-        this.worldWidth * 0.5,
-        topY,
-        8,
-        this.worldWidth * 0.5,
-        topY,
-        140
-      );
-      glow.addColorStop(0, 'rgba(255, 248, 224, 0.72)');
-      glow.addColorStop(1, 'rgba(158, 228, 255, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(this.worldWidth * 0.5, topY, 140, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-
-    // Solid vaulted stone slab framing the 5 pitch bands
-    ctx.fillStyle = '#181E2B';
-    ctx.fillRect(8, topY - 68, this.worldWidth - 16, 68);
-    ctx.strokeStyle = inCrescendo ? 'rgba(242, 169, 59, 0.75)' : 'rgba(158, 228, 255, 0.25)';
-    ctx.lineWidth = inCrescendo ? 2.5 : 1.5;
-    ctx.strokeRect(8, topY - 68, this.worldWidth - 16, 68);
-
-    for (const band of bands) {
-      const rgb = PITCH_RGB_STR[band.pitch];
-      const hpRatio = band.maxHP > 0 ? Math.max(0, Math.min(1, band.hp / band.maxHP)) : 0;
-      const bw = 58;
-      const bh = 44;
-      const bx = band.position.x - bw * 0.5;
-      const by = band.position.y - bh * 0.5;
-
-      const flash = this.crystalFlashes.get(band.socketID)?.intensity ?? 0;
-
-      if (!band.isAlive) {
-        // Broken band glowing with incoming daylight
-        ctx.fillStyle = `rgba(255, 244, 210, ${inCrescendo ? 0.65 : 0.3})`;
-        ctx.fillRect(bx, by, bw, bh);
-        ctx.strokeStyle = `rgba(${rgb}, 0.85)`;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(bx, by, bw, bh);
-      } else {
-        ctx.fillStyle = `rgba(${rgb}, ${0.22 + hpRatio * 0.35 + flash * 0.35})`;
-        ctx.fillRect(bx, by, bw, bh);
-        ctx.strokeStyle = `rgba(${rgb}, ${0.65 + flash * 0.35})`;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(bx, by, bw, bh);
-
-        // HP bar along bottom of band
-        ctx.fillStyle = 'rgba(10, 14, 22, 0.7)';
-        ctx.fillRect(bx + 4, by + 4, bw - 8, 5);
-        ctx.fillStyle = PITCH_HEX[band.pitch];
-        ctx.fillRect(bx + 4, by + 4, (bw - 8) * hpRatio, 5);
-      }
-
-      // Draw pitch label & x4 requirement (flip Y for upright canvas text)
-      ctx.save();
-      ctx.translate(band.position.x, band.position.y + 4);
-      ctx.scale(1, -1);
-      ctx.font = '700 9px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = band.isAlive ? '#F3F6FA' : '#1A2232';
-      ctx.fillText(band.isAlive ? '×4' : 'OPEN', 0, 0);
-      ctx.restore();
-    }
-
-    // Header caption
-    ctx.save();
-    ctx.translate(this.worldWidth * 0.5, topY - 78);
-    ctx.scale(1, -1);
-    ctx.font = '600 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = inCrescendo ? '#F2A93B' : '#9AA4B2';
-    ctx.fillText(
-      inCrescendo ? 'CRESCENDO ACTIVE — BREAK ALL 5 BANDS' : 'THE LID — REQUIRES CRESCENDO & ×4',
-      0,
-      0
-    );
-    ctx.restore();
-  }
-
-  private drawFont(sim: Simulation): void {
-    const state = sim.snapshot;
-    if (!state.lidBroken && state.recastCount === 0) return;
-    const ctx = this.ctx;
-    const x = this.worldWidth * 0.5;
-    const y = 8;
-
-    ctx.save();
-    const glow = ctx.createRadialGradient(x, y + 10, 4, x, y + 10, 44);
-    glow.addColorStop(0, 'rgba(158, 228, 255, 0.55)');
-    glow.addColorStop(1, 'rgba(158, 228, 255, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(x, y + 10, 44, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Carved stone basin behind/beneath the Great Bell
-    ctx.fillStyle = '#1D283A';
-    ctx.strokeStyle = '#9EE4FF';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(x, y + 4, 38, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  private drawSingleSeal(sim: Simulation, seal: CrystalState, chamberIndex: number): void {
-    const ctx = this.ctx;
-    const stage = sim.snapshot.sealStages[chamberIndex] ?? 0;
-    const x = seal.position.x;
-    const y = seal.position.y;
-    const nextColorRGB =
-      chamberIndex === 1
-        ? PITCH_RGB_STR.amber
-        : chamberIndex === 2
-          ? PITCH_RGB_STR.cobalt
-          : chamberIndex === 3
-            ? PITCH_RGB_STR.verdigris
-            : PITCH_RGB_STR.violet;
-    const sealRGB = PITCH_RGB_STR[seal.pitch];
-    const sealHex = PITCH_HEX[seal.pitch];
-
-    ctx.save();
-    ctx.translate(x, y);
-
-    if (!seal.isAlive) {
-      // Open luminous aperture
-      const grad = ctx.createRadialGradient(0, 26, 8, 0, 10, 82);
-      grad.addColorStop(0, `rgba(${nextColorRGB}, 0.55)`);
-      grad.addColorStop(0.55, `rgba(${nextColorRGB}, 0.18)`);
-      grad.addColorStop(1, `rgba(${nextColorRGB}, 0)`);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 10, 82, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = `rgba(${nextColorRGB}, 0.75)`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-60, 20);
-      ctx.lineTo(-60, 35);
-      ctx.moveTo(60, 20);
-      ctx.lineTo(60, 35);
-      ctx.stroke();
-      ctx.restore();
-      return;
-    }
-
-    const flashEntry = this.crystalFlashes.get(seal.socketID);
-    const flash = flashEntry?.intensity ?? 0;
-    const damage = seal.maxHP > 0 ? Math.min(Math.max(1 - seal.hp / seal.maxHP, 0), 1) : 0;
-
-    const halo = ctx.createRadialGradient(0, 0, 14, 0, 0, 74);
-    halo.addColorStop(0, `rgba(${sealRGB}, ${0.14 + 0.25 * flash + 0.3 * this.sealStageFlash})`);
-    halo.addColorStop(1, `rgba(${sealRGB}, 0)`);
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(0, 0, 74, 0, Math.PI * 2);
-    ctx.fill();
-
-    const s = 1 + 0.04 * flash + 0.06 * this.sealStageFlash;
-    ctx.scale(s, s);
-
-    ctx.beginPath();
-    ctx.moveTo(-60, 34);
-    ctx.lineTo(-52, -4);
-    ctx.lineTo(-26, -34);
-    ctx.lineTo(0, -44);
-    ctx.lineTo(26, -34);
-    ctx.lineTo(52, -4);
-    ctx.lineTo(60, 34);
-    ctx.closePath();
-
-    ctx.shadowColor = sealHex;
-    ctx.shadowBlur = 10 + 12 * flash;
-    ctx.fillStyle = `rgba(${sealRGB}, ${0.32 + 0.22 * flash})`;
-    ctx.fill();
-    ctx.lineWidth = 2.0;
-    ctx.strokeStyle = `rgba(${sealRGB}, ${0.75 + 0.25 * flash})`;
-    ctx.stroke();
-
-    ctx.shadowBlur = 0;
-    ctx.beginPath();
-    ctx.moveTo(-26, -34);
-    ctx.lineTo(-14, 16);
-    ctx.lineTo(0, -44);
-    ctx.lineTo(14, 16);
-    ctx.lineTo(26, -34);
-    ctx.strokeStyle = `rgba(${sealRGB}, 0.28)`;
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-
-    // Progressive crack stages
-    if (stage >= 1 || damage > 0.08) {
-      ctx.strokeStyle = stage >= 3 ? `rgb(${nextColorRGB})` : '#0E1116';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(0, -42);
-      ctx.lineTo(-8, -14);
-      ctx.lineTo(6, 4);
-      if (stage >= 2) {
-        ctx.moveTo(-8, -14);
-        ctx.lineTo(-34, -8);
-        ctx.lineTo(-44, 10);
-      }
-      if (stage >= 3) {
-        ctx.moveTo(6, 4);
-        ctx.lineTo(32, -6);
-        ctx.lineTo(44, 12);
-      }
-      if (stage >= 4) {
-        ctx.moveTo(-8, -14);
-        ctx.lineTo(10, 26);
-        ctx.moveTo(16, -24);
-        ctx.lineTo(26, 20);
-      }
-      ctx.stroke();
-    }
-
-    // 5 stage pips
-    const pipSpacing = 12;
-    const startX = -pipSpacing * 2;
-    for (let i = 0; i < 5; i++) {
-      const cracked = i < stage;
-      ctx.beginPath();
-      ctx.arc(startX + i * pipSpacing, -54, 2.8, 0, Math.PI * 2);
-      ctx.fillStyle = cracked ? `rgb(${nextColorRGB})` : `rgba(${sealRGB}, 0.28)`;
-      ctx.fill();
-    }
-
-    ctx.restore();
-  }
-
-  private drawFloorHeightmap(sim: Simulation): void {
-    const ctx = this.ctx;
-    const hm = sim.snapshot.floorHeightmap;
-    const sc = sim.content.constants.shards;
-    if (hm.bins.length === 0) return;
-
-    let hasPile = false;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    for (let i = 0; i < hm.bins.length; i++) {
-      const h = Math.min(heightmapBinHeight(hm, i, sc.heightPerShardValue), sc.maxBinHeight);
-      if (h > 0.05) hasPile = true;
-      ctx.lineTo((i + 0.5) * hm.binWidth, h);
-    }
-    ctx.lineTo(this.worldWidth, 0);
-    ctx.closePath();
-
-    if (!hasPile) return;
-    ctx.fillStyle = 'rgba(237, 239, 245, 0.78)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-  }
-
-  private drawCrystals(sim: Simulation): void {
-    const ctx = this.ctx;
-    const regrowTime = sim.content.constants.crystals.socketRegrowTime;
-    const maxCh = Math.min(sim.snapshot.unlockedChambers, MAX_IMPLEMENTED_CHAMBER);
-
-    for (const c of sim.snapshot.crystals) {
-      if (c.kind === 'seal' || c.kind === 'lid') continue;
-      if (c.chamberIndex > maxCh) continue;
-
-      const arch = sim.content.crystals.archetypes.find((a) => a.kind === c.kind);
-      const radius = arch?.radius ?? 18;
-      const color = PITCH_HEX[c.pitch];
-      const rgb = PITCH_RGB_STR[c.pitch];
-
-      ctx.save();
-      ctx.translate(c.position.x, c.position.y);
-
-      if (c.isAlive) {
-        const damage = c.maxHP > 0 ? Math.min(Math.max(1 - c.hp / c.maxHP, 0), 1) : 0;
-        const flashEntry = this.crystalFlashes.get(c.socketID);
-        const flash = flashEntry?.intensity ?? 0;
-        const kBoost = Math.min((flashEntry?.k ?? 1) - 1, 3);
-        const scale = 1 - 0.1 * damage + (0.14 + 0.05 * kBoost) * flash;
-        ctx.scale(scale, scale);
-
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 8 + (10 + 8 * kBoost) * flash;
-
-        this.traceCrystalSilhouette(c.pitch, radius);
-        ctx.fillStyle = `rgba(${rgb}, ${0.84 - 0.3 * damage + 0.16 * flash})`;
-        ctx.fill();
-        ctx.lineWidth = c.kind === 'mirror' ? 2.4 : 1.6 + 0.5 * kBoost * flash;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.stroke();
-
-        // Mirror crystal specular inner prism facet
-        if (c.kind === 'mirror') {
-          ctx.shadowBlur = 0;
-          this.traceCrystalSilhouette(c.pitch, radius * 0.52);
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-          ctx.fill();
-        }
-
-        // Hollow crystal inner charge gauge (Spec Section 4: capacity 6x HP)
-        if (c.kind === 'hollow') {
-          const cap = c.maxHP * (arch?.hollowCapacityMultiplier ?? 6.0);
-          const ratio = cap > 0 ? Math.min(Math.max(c.charge / cap, 0), 1) : 0;
-          ctx.shadowBlur = 0;
-          ctx.beginPath();
-          ctx.arc(0, 0, radius * 0.58, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(14, 17, 22, ${0.75 - 0.45 * ratio})`;
-          ctx.fill();
-          if (ratio > 0.01) {
-            ctx.beginPath();
-            ctx.arc(0, 0, radius * 0.52, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
-            ctx.strokeStyle = '#9EF2D6';
-            ctx.lineWidth = 3.0;
-            ctx.stroke();
-          }
-        }
-
-        // Armored crystal heavy hexagonal shield rim (requires k >= 3)
-        if (c.kind === 'armored') {
-          ctx.shadowBlur = 0;
-          ctx.beginPath();
-          for (let i = 0; i < 6; i++) {
-            const ang = (i * Math.PI) / 3 + Math.PI / 6;
-            const px = Math.cos(ang) * (radius + 4);
-            const py = Math.sin(ang) * (radius + 4);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-          ctx.strokeStyle = 'rgba(220, 198, 255, 0.85)';
-          ctx.lineWidth = 2.4;
-          ctx.stroke();
-        }
-
-        if (damage > 0.15) {
-          ctx.shadowBlur = 0;
-          ctx.beginPath();
-          ctx.moveTo(0, radius * 0.45);
-          ctx.lineTo(-radius * 0.2, 0);
-          ctx.lineTo(radius * 0.25, -radius * 0.35);
-          if (damage > 0.5) {
-            ctx.moveTo(-radius * 0.2, 0);
-            ctx.lineTo(-radius * 0.5, -radius * 0.2);
-          }
-          ctx.strokeStyle = `rgba(14, 17, 22, ${0.4 + 0.55 * damage})`;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        }
-      } else {
-        const prog = regrowTime > 0 ? Math.min(Math.max(1 - c.regrowTimer / regrowTime, 0), 1) : 0;
-        ctx.scale(0.35 + 0.65 * prog, 0.35 + 0.65 * prog);
-        this.traceCrystalSilhouette(c.pitch, radius);
-        ctx.strokeStyle = `rgba(${rgb}, ${0.22 + 0.4 * prog})`;
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
-      }
-
-      ctx.restore();
-    }
-  }
-
-  private drawPylons(sim: Simulation): void {
-    const ctx = this.ctx;
-    const pylons = sim.snapshot.pylons;
-    const radius = sim.content.constants.pylons.radius;
-
-    for (const p of pylons) {
-      const isDraggingThis = this.dragPreview?.pylonID === p.id;
-      const pos = isDraggingThis && this.dragPreview ? this.dragPreview.position : p.position;
-      const flash = this.pylonFlashes.get(p.id) ?? 0;
-      const isSelected = this.selectedPylonID === p.id;
-      const color = p.outputPitch ? PITCH_HEX[p.outputPitch] : '#3E6BF2';
-      const inAperture = apertureBoundaryForPosition(pos, sim.snapshot, sim.content) !== undefined;
-
-      ctx.save();
-      ctx.translate(pos.x, pos.y);
-
-      // Drag ghost reach ring & validity ring
-      if (isDraggingThis && this.dragPreview) {
-        const valid = this.dragPreview.valid;
-        ctx.beginPath();
-        ctx.arc(0, 0, 170, 0, Math.PI * 2);
-        ctx.strokeStyle = valid ? 'rgba(62, 107, 242, 0.32)' : 'rgba(242, 92, 92, 0.45)';
-        ctx.setLineDash([6, 6]);
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      // Aperture bypass halo
-      if (inAperture) {
-        ctx.beginPath();
-        ctx.arc(0, 0, radius + 7, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(242, 169, 59, 0.48)';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-      }
-
-      // Selection ring
-      if (isSelected) {
-        ctx.beginPath();
-        ctx.arc(0, 0, radius + 5, 0, Math.PI * 2);
-        ctx.strokeStyle = '#EDEFF5';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
-
-      // Pylon diamond core
-      const scale = 1 + 0.16 * flash;
-      ctx.scale(scale, scale);
-      ctx.shadowColor = isDraggingThis && !this.dragPreview?.valid ? '#F25C5C' : color;
-      ctx.shadowBlur = 10 + 10 * flash;
-
-      ctx.beginPath();
-      ctx.moveTo(0, radius);
-      ctx.lineTo(radius * 0.78, 0);
-      ctx.lineTo(0, -radius);
-      ctx.lineTo(-radius * 0.78, 0);
-      ctx.closePath();
-
-      ctx.fillStyle =
-        isDraggingThis && !this.dragPreview?.valid
-          ? 'rgba(242, 92, 92, 0.55)'
-          : p.pendingEmissions.length > 0
-            ? 'rgba(255, 255, 255, 0.85)'
-            : 'rgba(22, 30, 44, 0.9)';
-      ctx.fill();
-      ctx.lineWidth = 2.0;
-      ctx.strokeStyle = isDraggingThis && !this.dragPreview?.valid ? '#F25C5C' : color;
-      ctx.stroke();
-
-      // Inner dot
-      ctx.shadowBlur = 0;
-      ctx.beginPath();
-      ctx.arc(0, 0, 4, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-
-      ctx.restore();
-    }
-  }
-
-  private drawShards(sim: Simulation, interpDT: number): void {
-    const ctx = this.ctx;
-    for (const s of sim.airborneShards) {
-      const x = s.position.x + s.velocity.x * interpDT;
-      const y = Math.max(0, s.position.y + s.velocity.y * interpDT);
-      const size = s.value > 1 ? Math.min(4.5 + Math.log10(s.value) * 2.0, 8.0) : 4.4;
-
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.fillStyle = PITCH_HEX[s.pitch];
-      if (s.value > 1) {
-        ctx.shadowColor = PITCH_HEX[s.pitch];
-        ctx.shadowBlur = 6;
-      }
-      ctx.fillRect(-size * 0.5, -size * 0.5, size, size);
-      ctx.restore();
-    }
-  }
-
-  private drawMites(sim: Simulation): void {
-    const ctx = this.ctx;
-    for (const m of sim.snapshot.mites) {
-      const isStunned = m.state === 'stunned';
-      const bob = isStunned ? 0 : (Math.floor(m.walkPhase * 2) % 2) * 1.6;
-      const isClimber = m.role === 'climber';
-      const isScraper = m.role === 'scraper';
-
-      ctx.save();
-      ctx.translate(m.x, m.y + 4.5 + bob);
-      if (isStunned) {
-        ctx.rotate(Math.sin(m.stunRemaining * 42) * 0.45);
-        ctx.globalAlpha = 0.65;
-      }
-
-      ctx.beginPath();
-      ctx.moveTo(-2, 3.2);
-      ctx.lineTo(-4.2, 7.2);
-      ctx.moveTo(2, 3.2);
-      ctx.lineTo(4.2, 7.2);
-      ctx.strokeStyle = isScraper ? '#3FBF9A' : isClimber ? '#F2A93B' : '#BAC4D6';
-      ctx.lineWidth = 0.9;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(0, 0, 4.0, 0, Math.PI * 2);
-      ctx.fillStyle = isScraper ? '#3FBF9A' : isClimber ? '#E3B46A' : '#BAC4D6';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.lineWidth = 0.7;
-      ctx.stroke();
-
-      if (m.state === 'scraping' && m.scrapeProgress > 0) {
-        ctx.beginPath();
-        ctx.arc(0, 0, 7.0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(m.scrapeProgress, 1));
-        ctx.strokeStyle = '#9EF2D6';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-      }
-
-      if (m.carriedPitch && m.carriedAmount > 0) {
-        ctx.beginPath();
-        ctx.arc(0, 6.8, 2.5, 0, Math.PI * 2);
-        ctx.fillStyle = PITCH_HEX[m.carriedPitch];
-        ctx.fill();
-      }
-
-      ctx.restore();
-    }
-  }
-
-  private drawSecondaryBells(sim: Simulation): void {
-    const ctx = this.ctx;
-    for (const bell of sim.snapshot.secondaryBells) {
-      const recoil = this.secondaryBellRecoils.get(bell.id) ?? 0;
-      const color = PITCH_HEX[bell.pitch];
-      const rgb = PITCH_RGB_STR[bell.pitch];
-      const isSettling = bell.retuneDullRemaining > 0;
-
-      ctx.save();
-      ctx.translate(bell.position.x, bell.position.y + 18);
-      const scale = 1 + 0.12 * recoil;
-      ctx.scale(scale, scale);
-      if (isSettling) ctx.globalAlpha = 0.65;
-
-      // Soft pitch halo
-      const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 26);
-      halo.addColorStop(0, `rgba(${rgb}, ${0.22 + 0.35 * recoil})`);
-      halo.addColorStop(1, `rgba(${rgb}, 0)`);
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(0, 0, 26, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Secondary bell silhouette
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 8 + 10 * recoil;
-      ctx.beginPath();
-      ctx.moveTo(-14, -12);
-      ctx.quadraticCurveTo(-12, 8, 0, 14);
-      ctx.quadraticCurveTo(12, 8, 14, -12);
-      ctx.closePath();
-      ctx.fillStyle = `rgba(${rgb}, ${0.72 + 0.22 * recoil})`;
-      ctx.fill();
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.stroke();
-
-      // Clapper dot
-      ctx.shadowBlur = 0;
-      ctx.beginPath();
-      ctx.arc(0, -14, 3.0, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-
-      ctx.restore();
-    }
-  }
-
-  private drawGreatBell(sim: Simulation): void {
-    const ctx = this.ctx;
-    const bellX = sim.content.constants.world.bellX;
-    const bellY = 30;
-    const dampening = Math.min(Math.max(sim.pileDampeningFactor, 0.25), 1.0);
-    const strikerUnlocked = sim.stats.isUnlocked('feature.striker');
-    const beatProgress = sim.strikerBeatProgress;
-    const pitchColor = PITCH_HEX[sim.snapshot.greatBellPitch];
-    const isSettling = sim.snapshot.retuneDullRemaining > 0;
-
-    ctx.save();
-    ctx.translate(bellX, bellY);
-
-    if (strikerUnlocked) {
-      const ringRadius = 56 - 20 * beatProgress;
-      ctx.beginPath();
-      ctx.arc(0, 2, ringRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(242, 218, 168, ${0.22 + 0.68 * beatProgress})`;
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
-    }
-
-    const haloAlpha = 0.12 + 0.24 * this.bellRecoil + 0.35 * this.bellTrueFlash;
-    const grad = ctx.createRadialGradient(0, 2, 6, 0, 2, 46);
-    grad.addColorStop(0, `rgba(${PITCH_RGB_STR[sim.snapshot.greatBellPitch]}, ${haloAlpha})`);
-    grad.addColorStop(1, `rgba(${PITCH_RGB_STR[sim.snapshot.greatBellPitch]}, 0)`);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 2, 46, 0, Math.PI * 2);
-    ctx.fill();
-
-    const scale = 1 + 0.14 * this.bellRecoil;
-    ctx.scale(scale, scale);
-    ctx.globalAlpha = (0.55 + 0.45 * dampening) * (isSettling ? 0.68 : 1.0);
-
-    ctx.beginPath();
-    ctx.moveTo(-25, -18);
-    ctx.quadraticCurveTo(-22, -1, -16, 12);
-    ctx.quadraticCurveTo(-11, 25, 0, 25);
-    ctx.quadraticCurveTo(11, 25, 16, 12);
-    ctx.quadraticCurveTo(22, -1, 25, -18);
-    ctx.closePath();
-
-    ctx.fillStyle = '#D6B070';
-    ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = pitchColor;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(0, -18, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = pitchColor;
-    ctx.fill();
-
-    ctx.restore();
   }
 
   private drawSystemHighlight(sim: Simulation): void {
@@ -1533,22 +542,6 @@ export class CavernRenderer {
     ctx.restore();
   }
 
-  private drawBursts(): void {
-    const ctx = this.ctx;
-    for (const b of this.bursts) {
-      const t = b.age / b.duration;
-      const r = 10 + t * b.maxRadius;
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${PITCH_RGB_STR[b.pitch]}, ${(1 - t) * 0.9})`;
-      ctx.lineWidth = 2.4 * (1 - t * 0.5);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
   private drawGlyphs(): void {
     const ctx = this.ctx;
     for (const g of this.glyphs) {
@@ -1563,46 +556,12 @@ export class CavernRenderer {
       ctx.font = `700 ${Math.round(16 * g.scale)}px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.shadowColor = g.color;
-      ctx.shadowBlur = 8;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(8, 11, 18, 0.82)';
+      ctx.strokeText(g.text, 0, 0);
       ctx.fillStyle = g.color;
       ctx.fillText(g.text, 0, 0);
       ctx.restore();
     }
   }
-
-  private traceCrystalSilhouette(pitch: Pitch, radius: number): void {
-    const ctx = this.ctx;
-    ctx.beginPath();
-    if (pitch === 'amber') {
-      // Triangle (Spec Section 8)
-      for (let i = 0; i < 3; i++) {
-        const angle = Math.PI / 2 + (i * 2 * Math.PI) / 3;
-        const x = Math.cos(angle) * radius * 1.15;
-        const y = Math.sin(angle) * radius * 1.15;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-    } else if (pitch === 'cobalt') {
-      // Diamond (Spec Section 8)
-      ctx.moveTo(0, radius * 1.15);
-      ctx.lineTo(radius * 0.85, 0);
-      ctx.lineTo(0, -radius * 1.15);
-      ctx.lineTo(-radius * 0.85, 0);
-      ctx.closePath();
-    } else {
-      // Quartz hexagon (default)
-      for (let i = 0; i < 6; i++) {
-        const angle = Math.PI / 6 + (i * Math.PI) / 3;
-        const x = Math.cos(angle) * radius;
-        const y = Math.sin(angle) * radius;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-    }
-  }
 }
-
-export { isValidPylonPosition };

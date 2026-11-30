@@ -34,6 +34,7 @@ uniform vec2 u_viewSize;
 uniform vec2 u_worldBounds;
 uniform int u_waveCount;
 uniform float u_highContrast;
+uniform float u_time;
 uniform vec4 u_wavePosRad[${MAX_RENDERED_WAVES}];
 uniform vec4 u_waveColorAlpha[${MAX_RENDERED_WAVES}];
 
@@ -46,27 +47,57 @@ void main() {
 
   vec3 accum = vec3(0.0);
   float maxAlpha = 0.0;
+  float coreSum = 0.0;
+  float coreMax = 0.0;
   float widthBoost = mix(1.0, 1.45, u_highContrast);
-  float glowWeight = mix(0.38, 0.22, u_highContrast);
+  float glowWeight = mix(0.42, 0.24, u_highContrast);
+
+  // Wall proximity for subtle stone specular catchlight when waves sweep along walls
+  float wallDist = min(abs(worldPos.x - 8.0), abs(worldPos.x - (u_worldBounds.x - 8.0)));
+  float wallBand = 1.0 - smoothstep(0.0, 9.0, wallDist);
 
   for (int i = 0; i < ${MAX_RENDERED_WAVES}; i++) {
     if (i >= u_waveCount) break;
     vec4 pr = u_wavePosRad[i];
     vec4 ca = u_waveColorAlpha[i];
 
-    float dist = length(worldPos - pr.xy);
-    float delta = abs(dist - pr.z);
+    vec2 diff = worldPos - pr.xy;
+    float dist = length(diff);
+    float signedDelta = dist - pr.z;
+    float delta = abs(signedDelta);
     float ringW = pr.w * widthBoost;
 
-    float core = 1.0 - smoothstep(ringW * 0.35, ringW * 0.95, delta);
-    float glow = (1.0 - smoothstep(ringW * 0.6, ringW * 3.0, delta)) * glowWeight;
-    float intensity = clamp(core + glow, 0.0, 1.0) * ca.a;
+    // Subtle angular harmonic shimmer along the acoustic crest
+    float angle = atan(diff.y, diff.x);
+    float shimmer = 0.92 + 0.08 * sin(angle * 10.0 + u_time * 3.0 + pr.z * 0.05);
+
+    // Primary luminous wave crest
+    float core = (1.0 - smoothstep(ringW * 0.32, ringW * 0.95, delta)) * shimmer;
+    // Soft wide atmospheric halo
+    float glow = (1.0 - smoothstep(ringW * 0.6, ringW * 3.4, delta)) * glowWeight;
+    // Delicate trailing harmonic overtone just inside the expanding front
+    float echoDelta = abs(signedDelta + ringW * 2.4);
+    float echo = (1.0 - smoothstep(ringW * 0.25, ringW * 0.85, echoDelta)) * 0.26 * step(ringW * 3.0, pr.z);
+
+    float intensity = clamp(core + glow + echo, 0.0, 1.0) * ca.a;
+    // Slight wall catchlight boost where the wave meets the polished stone edge
+    intensity += core * wallBand * 0.24 * ca.a;
 
     accum += ca.rgb * intensity;
     maxAlpha = max(maxAlpha, intensity);
+
+    float coreEnergy = core * ca.a;
+    coreSum += coreEnergy;
+    coreMax = max(coreMax, coreEnergy);
   }
 
-  gl_FragColor = vec4(accum, clamp(maxAlpha, 0.0, 1.0));
+  // Constructive interference hotspot bloom where 2+ wave crests cross
+  float overlap = max(0.0, coreSum - coreMax);
+  float hotspot = smoothstep(0.08, 0.65, overlap) * 0.55;
+  accum += vec3(1.0, 0.97, 0.9) * hotspot;
+  maxAlpha = clamp(maxAlpha + hotspot * 0.75, 0.0, 1.0);
+
+  gl_FragColor = vec4(accum, maxAlpha);
 }
 `;
 
@@ -96,6 +127,7 @@ export class WaveWebGLRenderer {
   private readonly uWorldBounds: WebGLUniformLocation | null = null;
   private readonly uWaveCount: WebGLUniformLocation | null = null;
   private readonly uHighContrast: WebGLUniformLocation | null = null;
+  private readonly uTime: WebGLUniformLocation | null = null;
   private readonly uWavePosRad: WebGLUniformLocation | null = null;
   private readonly uWaveColorAlpha: WebGLUniformLocation | null = null;
   private readonly posRadData = new Float32Array(MAX_RENDERED_WAVES * 4);
@@ -141,6 +173,7 @@ export class WaveWebGLRenderer {
     this.uWorldBounds = gl.getUniformLocation(program, 'u_worldBounds');
     this.uWaveCount = gl.getUniformLocation(program, 'u_waveCount');
     this.uHighContrast = gl.getUniformLocation(program, 'u_highContrast');
+    this.uTime = gl.getUniformLocation(program, 'u_time');
     this.uWavePosRad = gl.getUniformLocation(program, 'u_wavePosRad');
     this.uWaveColorAlpha = gl.getUniformLocation(program, 'u_waveColorAlpha');
 
@@ -276,6 +309,7 @@ export class WaveWebGLRenderer {
     gl.uniform2f(this.uWorldBounds, this.worldWidth, totalUnlockedHeight);
     gl.uniform1i(this.uWaveCount, count);
     gl.uniform1f(this.uHighContrast, this.highContrast ? 1.0 : 0.0);
+    gl.uniform1f(this.uTime, (effTick * Simulation.fixedDeltaTime) % 1000);
     gl.uniform4fv(this.uWavePosRad, this.posRadData);
     gl.uniform4fv(this.uWaveColorAlpha, this.colorAlphaData);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
