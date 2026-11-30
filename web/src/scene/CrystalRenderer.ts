@@ -92,7 +92,8 @@ export class CrystalRenderer {
     sim: Simulation,
     crystalFlashes: ReadonlyMap<number, CrystalFlashEntry>,
     elapsedSec: number,
-    reduceMotion: boolean
+    reduceMotion: boolean,
+    sympatheticRatio = 0
   ): void {
     const regrowTime = sim.content.constants.crystals.socketRegrowTime;
     const maxCh = Math.min(sim.snapshot.unlockedChambers, MAX_IMPLEMENTED_CHAMBER);
@@ -119,8 +120,11 @@ export class CrystalRenderer {
       ctx.lineTo(baseDir * (radius * 0.55), radius * 0.85);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(205, 220, 245, 0.14)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle =
+        sympatheticRatio > 0
+          ? `rgba(${rgb}, ${0.22 + sympatheticRatio * 0.65})`
+          : 'rgba(205, 220, 245, 0.14)';
+      ctx.lineWidth = sympatheticRatio > 0 ? 1.1 + sympatheticRatio * 1.1 : 1;
       ctx.stroke();
 
       if (c.isAlive) {

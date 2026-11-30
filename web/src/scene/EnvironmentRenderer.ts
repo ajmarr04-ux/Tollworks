@@ -12,6 +12,7 @@ import {
   PITCH_RGB_STR,
   ProceduralTextures
 } from './ProceduralTextures';
+import type { VisualUpgradeState } from './UpgradeVisuals';
 
 export class EnvironmentRenderer {
   private readonly worldWidth: number;
@@ -254,8 +255,10 @@ export class EnvironmentRenderer {
   drawWallsAndChutes(
     ctx: CanvasRenderingContext2D,
     sim: Simulation,
+    visuals: VisualUpgradeState,
     elapsedSec: number,
     chuteFlash: number,
+    tremorFlash: number,
     reduceMotion: boolean
   ): void {
     const w = sim.content.constants.world;
@@ -269,6 +272,14 @@ export class EnvironmentRenderer {
     ctx.fillStyle = this.textures.masonryPattern ?? '#1E2530';
     ctx.fillRect(0, 0, 9, totalH);
     ctx.fillRect(this.worldWidth - 9, 0, 9, totalH);
+
+    // Moss Lacquer (polish.moss_lacquer lvl 1..3): glossy protective amber-glass glaze on stone walls
+    if (visuals.mossLacquerLevel > 0) {
+      const glazeAlpha = 0.14 + visuals.mossLacquerRatio * 0.24;
+      ctx.fillStyle = `rgba(242, 200, 118, ${glazeAlpha})`;
+      ctx.fillRect(1, 0, 7.5, totalH);
+      ctx.fillRect(this.worldWidth - 8.5, 0, 7.5, totalH);
+    }
 
     // Inner stone bevel edge
     ctx.fillStyle = 'rgba(205, 220, 245, 0.14)';
@@ -319,12 +330,12 @@ export class EnvironmentRenderer {
       ctx.fillRect(rightDivX, ceilY, 2, 16);
     }
 
-    // 3. Inner stone reflective rims — polished mirror sheen or animated Prism Wall
+    // 3. Inner stone reflective rims — polished mirror sheen, Second Echo rail & Prism Wall sconces
     const rimAlpha = 0.08 + refl * 0.72;
     const rimWidth = 1.4 + refl * 2.4;
     const shimmer = reduceMotion ? 0.5 : 0.5 + 0.5 * Math.sin(elapsedSec * 2.2);
 
-    const drawRim = (x: number, isPrism: boolean) => {
+    const drawRim = (x: number, isLeft: boolean, isPrism: boolean) => {
       ctx.save();
       if (isPrism) {
         const grad = ctx.createLinearGradient(0, 0, 0, totalH);
@@ -337,6 +348,20 @@ export class EnvironmentRenderer {
         ctx.shadowColor = '#6F9BFF';
         ctx.shadowBlur = 9 + shimmer * 5;
         ctx.fillRect(x, 0, rimWidth + 0.8, totalH - 16);
+
+        // Faceted prism sconces along active Prism Wall
+        ctx.shadowBlur = 0;
+        const sconceX = isLeft ? x + rimWidth + 0.8 : x;
+        const dir = isLeft ? 1 : -1;
+        for (let py = 190; py < totalH - 60; py += 220) {
+          ctx.beginPath();
+          ctx.moveTo(sconceX, py + 7);
+          ctx.lineTo(sconceX + dir * 4.5, py);
+          ctx.lineTo(sconceX, py - 7);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(220, 238, 255, 0.85)';
+          ctx.fill();
+        }
       } else {
         if (refl > 0.01) {
           ctx.shadowColor = '#EDEFF5';
@@ -345,11 +370,19 @@ export class EnvironmentRenderer {
         ctx.fillStyle = `rgba(237, 239, 245, ${rimAlpha})`;
         ctx.fillRect(x, 0, rimWidth, totalH - 16);
       }
+
+      // Second Echo (polish.second_echo): crisp parallel inner reflection rail
+      if (visuals.secondEcho) {
+        ctx.shadowBlur = 0;
+        const echoX = isLeft ? x + rimWidth + 2.2 : x - 3.2;
+        ctx.fillStyle = `rgba(215, 232, 255, ${0.28 + refl * 0.35})`;
+        ctx.fillRect(echoX, 0, 1.0, totalH - 16);
+      }
       ctx.restore();
     };
 
-    drawRim(8, prism.left);
-    drawRim(this.worldWidth - 8 - rimWidth, prism.right);
+    drawRim(8, true, prism.left);
+    drawRim(this.worldWidth - 8 - rimWidth, false, prism.right);
 
     // 4. Floor chutes with recessed grates & bank-flash glow
     const rightW = this.worldWidth - w.rightChuteX;
@@ -359,6 +392,33 @@ export class EnvironmentRenderer {
     // Subtle cavern floor plinth line between chutes
     ctx.fillStyle = 'rgba(205, 220, 245, 0.14)';
     ctx.fillRect(w.leftChuteX, 0, w.rightChuteX - w.leftChuteX, 1.5);
+
+    // 5. Floor Tremor (bell.floor_tremor lvl 1..11): carved bronze seismic vents + strike ripple
+    if (visuals.floorTremorLevel > 0) {
+      const r = visuals.floorTremorRatio;
+      const ventW = 14 + r * 22;
+      const ventAlpha = 0.35 + r * 0.55;
+      ctx.fillStyle = `rgba(214, 176, 112, ${ventAlpha})`;
+      ctx.fillRect(w.bellX - 38 - ventW, 0, ventW, 2.4 + r * 1.4);
+      ctx.fillRect(w.bellX + 38, 0, ventW, 2.4 + r * 1.4);
+
+      if (tremorFlash > 0.02) {
+        const spread = (1 - tremorFlash) * (65 + r * 110);
+        const rippleGrad = ctx.createLinearGradient(
+          w.bellX - 35 - spread,
+          0,
+          w.bellX + 35 + spread,
+          0
+        );
+        rippleGrad.addColorStop(0, 'rgba(242, 169, 59, 0)');
+        rippleGrad.addColorStop(0.25, `rgba(242, 169, 59, ${tremorFlash * (0.45 + r * 0.4)})`);
+        rippleGrad.addColorStop(0.5, `rgba(255, 240, 200, ${tremorFlash * (0.3 + r * 0.35)})`);
+        rippleGrad.addColorStop(0.75, `rgba(242, 169, 59, ${tremorFlash * (0.45 + r * 0.4)})`);
+        rippleGrad.addColorStop(1, 'rgba(242, 169, 59, 0)');
+        ctx.fillStyle = rippleGrad;
+        ctx.fillRect(w.bellX - 35 - spread, 0, (35 + spread) * 2, 4.5 + r * 3.5);
+      }
+    }
 
     ctx.restore();
   }

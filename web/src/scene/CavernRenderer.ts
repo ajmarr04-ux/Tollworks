@@ -9,6 +9,11 @@ import { EntityRenderer, type PylonDragPreview } from './EntityRenderer';
 import { EnvironmentRenderer } from './EnvironmentRenderer';
 import { ParticleSystem } from './ParticleSystem';
 import { PITCH_HEX, ProceduralTextures } from './ProceduralTextures';
+import {
+  createVisualUpgradeState,
+  updateVisualUpgradeState,
+  type VisualUpgradeState
+} from './UpgradeVisuals';
 
 export type { PylonDragPreview } from './EntityRenderer';
 
@@ -45,6 +50,7 @@ export class CavernRenderer {
   private readonly crystalRenderer: CrystalRenderer;
   private readonly entityRenderer: EntityRenderer;
   private readonly particles: ParticleSystem;
+  private readonly visuals: VisualUpgradeState = createVisualUpgradeState();
 
   private readonly crystalFlashes = new Map<number, CrystalFlashEntry>();
   private readonly pylonFlashes = new Map<number, number>();
@@ -55,6 +61,7 @@ export class CavernRenderer {
   private selectedPylonID: number | null = null;
   private bellRecoil = 0;
   private bellTrueFlash = 0;
+  private tremorFlash = 0;
   private chuteFlash = 0;
   private sealStageFlash = 0;
   private crescendoPulse = 0;
@@ -111,10 +118,60 @@ export class CavernRenderer {
   triggerBellRecoil(isTrueStrike: boolean): void {
     this.bellRecoil = this.reduceMotion ? 0 : isTrueStrike ? 1.0 : 0.7;
     if (isTrueStrike) this.bellTrueFlash = 1.0;
+    this.tremorFlash = 1.0;
   }
 
   triggerSecondaryBellRecoil(bellID: number): void {
     this.secondaryBellRecoils.set(bellID, 1.0);
+  }
+
+  /** Emits a brief forge-gold shimmer burst on the object transformed by a purchased upgrade. */
+  triggerUpgradeFeedback(upgradeID: string, sim: Simulation): void {
+    const bellX = sim.content.constants.world.bellX;
+    let fx = bellX;
+    let fy = 30;
+    let pitch: Pitch = 'amber';
+
+    if (upgradeID.startsWith('bell.') || upgradeID === 'tuning.broad_mouth') {
+      fx = bellX;
+      fy = 30;
+      this.bellTrueFlash = Math.max(this.bellTrueFlash, 0.75);
+    } else if (upgradeID.startsWith('mite.')) {
+      fx = 88;
+      fy = 16;
+    } else if (upgradeID.startsWith('striker.')) {
+      fx = 278;
+      fy = 30;
+    } else if (upgradeID.startsWith('polish.')) {
+      fx = 14;
+      fy = 325;
+      pitch = 'quartz';
+    } else if (upgradeID.startsWith('tuning.')) {
+      fx = 58;
+      fy = 760;
+    } else if (upgradeID.startsWith('listening.')) {
+      fx = 332;
+      fy = 760;
+    } else if (upgradeID.startsWith('pylon.')) {
+      pitch = 'cobalt';
+      const firstPylon = sim.snapshot.pylons[0];
+      fx = firstPylon ? firstPylon.position.x : 58;
+      fy = firstPylon ? firstPylon.position.y : 1460;
+    } else if (upgradeID.startsWith('scraper.')) {
+      pitch = 'verdigris';
+      fx = 58;
+      fy = 2160;
+    } else if (upgradeID.startsWith('forge.')) {
+      fx = 332;
+      fy = 2160;
+    } else {
+      fx = bellX;
+      fy = 20;
+      pitch = 'sky';
+    }
+
+    this.particles.spawnRing(fx, fy, pitch, 0.36, 42, false);
+    this.particles.spawnBellSparks(fx, fy, pitch, false, this.reduceMotion);
   }
 
   hitTestPylon(worldX: number, worldY: number, sim: Simulation): number | null {
@@ -372,6 +429,7 @@ export class CavernRenderer {
     ctx.scale(scaleX, -scaleY);
 
     this.decayEffects(dtFrame, sim.snapshot.crescendoRemaining > 0);
+    updateVisualUpgradeState(sim.snapshot.upgradeLevels, this.visuals);
 
     // 1. Procedural multi-chamber basalt backdrops, arches, dust motes, daylight sky
     this.envRenderer.drawBackdrops(
@@ -382,23 +440,45 @@ export class CavernRenderer {
       this.crescendoPulse,
       this.reduceMotion
     );
-    // 2. Chiseled masonry walls, ceiling dividers, prism rims, grated chutes
-    this.envRenderer.drawWallsAndChutes(ctx, sim, this.elapsedSec, this.chuteFlash, this.reduceMotion);
+    // 2. Chiseled masonry walls, ceiling dividers, prism rims, grated chutes, floor tremor
+    this.envRenderer.drawWallsAndChutes(
+      ctx,
+      sim,
+      this.visuals,
+      this.elapsedSec,
+      this.chuteFlash,
+      this.tremorFlash,
+      this.reduceMotion
+    );
     // 3. Organic Damper Moss & cantilevered stone ledges
     this.entityRenderer.drawMossSegments(ctx, sim, this.elapsedSec, this.reduceMotion);
     this.envRenderer.drawLedges(ctx, sim);
-    // 4. Architectural in-world structures
-    this.entityRenderer.drawStructureFixtures(ctx, sim, this.elapsedSec, this.reduceMotion);
+    // 4. Architectural in-world structures (with visual upgrade evolution)
+    this.entityRenderer.drawStructureFixtures(
+      ctx,
+      sim,
+      this.visuals,
+      this.elapsedSec,
+      this.reduceMotion
+    );
     // 5. Vaulted Seals & 5-band Lid
     this.crystalRenderer.drawSeals(ctx, sim, this.crystalFlashes, this.sealStageFlash);
     // 6. Stratified multi-pitch floor crystal pile
     this.entityRenderer.drawFloorHeightmap(ctx, sim);
-    // 7. Faceted crystals (all 5 silhouettes + archetypes)
-    this.crystalRenderer.drawCrystals(ctx, sim, this.crystalFlashes, this.elapsedSec, this.reduceMotion);
+    // 7. Faceted crystals (all 5 silhouettes + archetypes + sympathetic socket glow)
+    this.crystalRenderer.drawCrystals(
+      ctx,
+      sim,
+      this.crystalFlashes,
+      this.elapsedSec,
+      this.reduceMotion,
+      this.visuals.sympatheticRatio
+    );
     // 8. Pylons, tumbling faceted shards, shaded Mites, Font, Secondary Bells, Great Bell
     this.entityRenderer.drawPylons(
       ctx,
       sim,
+      this.visuals,
       this.pylonFlashes,
       this.dragPreview,
       this.selectedPylonID,
@@ -406,10 +486,16 @@ export class CavernRenderer {
       this.reduceMotion
     );
     this.entityRenderer.drawShards(ctx, sim, interpDT);
-    this.entityRenderer.drawMites(ctx, sim);
+    this.entityRenderer.drawMites(ctx, sim, this.visuals, this.elapsedSec, this.reduceMotion);
     this.entityRenderer.drawFont(ctx, sim, this.elapsedSec, this.reduceMotion);
-    this.entityRenderer.drawSecondaryBells(ctx, sim, this.secondaryBellRecoils);
-    this.entityRenderer.drawGreatBell(ctx, sim, this.bellRecoil, this.bellTrueFlash);
+    this.entityRenderer.drawSecondaryBells(ctx, sim, this.visuals, this.secondaryBellRecoils);
+    this.entityRenderer.drawGreatBell(
+      ctx,
+      sim,
+      this.visuals,
+      this.bellRecoil,
+      this.bellTrueFlash
+    );
     // 9. System highlights, pooled particle VFX, and floating glyphs
     this.drawSystemHighlight(sim);
     this.particles.draw(ctx);
@@ -443,6 +529,7 @@ export class CavernRenderer {
     this.elapsedSec += dt;
     this.bellRecoil = Math.max(0, this.bellRecoil - dt * 5.2);
     this.bellTrueFlash = Math.max(0, this.bellTrueFlash - dt * 3.5);
+    this.tremorFlash = Math.max(0, this.tremorFlash - dt * 2.5);
     this.chuteFlash = Math.max(0, this.chuteFlash - dt * 4.0);
     this.sealStageFlash = Math.max(0, this.sealStageFlash - dt * 2.4);
     this.crescendoPulse = inCrescendo ? (this.crescendoPulse + dt * 3.2) % (Math.PI * 2) : 0;

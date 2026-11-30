@@ -88,6 +88,7 @@ const hud = new HUDController(
     onBuyUpgrade: (upgradeID, count) => {
       audio.unlock();
       pendingCommands.push({ type: 'buy', upgradeID, count });
+      cavernRenderer.triggerUpgradeFeedback(upgradeID, simulation);
     },
     onRetuneBell: (bellID, pitch) => {
       audio.unlock();
