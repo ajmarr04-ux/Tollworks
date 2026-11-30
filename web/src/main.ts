@@ -1,10 +1,12 @@
 import './styles.css';
 import { WebAudioEngine } from './audio/WebAudioEngine';
+import { WebHaptics } from './audio/WebHaptics';
 import { loadContentDB } from './core/content';
 import { isValidPylonPosition } from './core/pylonSystem';
 import { createInitialGameState, Simulation } from './core/simulation';
+import { canTriggerHoldToRingTrueStrike } from './core/strikerSystem';
 import type { PlayerCommand } from './core/types';
-import { SaveManager } from './persistence/SaveManager';
+import { SaveManager, type UserSettings } from './persistence/SaveManager';
 import { CameraController } from './scene/CameraController';
 import { CavernRenderer } from './scene/CavernRenderer';
 import { MAX_RENDERED_WAVES, WaveWebGLRenderer } from './scene/WaveWebGLRenderer';
@@ -13,6 +15,8 @@ import { HUDController } from './ui/HUDController';
 const MAX_STEPS_PER_FRAME = 5;
 const HUD_UPDATE_INTERVAL_SEC = 0.1;
 const AUTOSAVE_INTERVAL_SEC = 30.0;
+const BATTERY_SAVER_RENDER_INTERVAL_SEC = 1 / 30;
+const HOLD_PRE_STRIKER_INTERVAL_SEC = 0.55;
 const BELL_HIT_RADIUS_WORLD = 78;
 const DRAG_THRESHOLD_PX = 8;
 
@@ -22,8 +26,10 @@ const chamberH = content.constants.world.chamberHeight;
 
 const saved = SaveManager.load();
 const initialSettings = SaveManager.loadSettings();
+let currentSettings: UserSettings = { ...initialSettings };
 let simulation = new Simulation(content, saved?.state ?? createInitialGameState(content, 1n));
 const audio = new WebAudioEngine();
+const haptics = new WebHaptics();
 const camera = new CameraController(worldW, chamberH);
 camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
 camera.setLidBroken(simulation.snapshot.lidBroken);
@@ -34,17 +40,48 @@ const cavernCanvas = document.getElementById('cavern-canvas') as HTMLCanvasEleme
 
 const waveRenderer = new WaveWebGLRenderer(waveCanvas, worldW, chamberH);
 const cavernRenderer = new CavernRenderer(cavernCanvas, worldW, chamberH);
-cavernRenderer.setReduceMotion(initialSettings.reduceMotion);
+
+function applySettings(settings: UserSettings): void {
+  currentSettings = { ...settings };
+  reduceMotion = settings.reduceMotion;
+  audio.isEnabled = settings.soundEnabled;
+  audio.setStrikerTickEnabled(settings.strikerTickEnabled);
+  haptics.isEnabled = settings.hapticsEnabled;
+  haptics.setStrikerBeatEnabled(settings.strikerTickEnabled);
+  waveRenderer.setHighContrast(settings.highContrastRings);
+  cavernRenderer.setReduceMotion(settings.reduceMotion);
+  cavernRenderer.setShowDamageNumbers(settings.showDamageNumbers);
+  cavernRenderer.setScientificNotation(settings.scientificNotation);
+  cavernRenderer.setHoldToRing(settings.holdToRing, holdToRingPointerId !== null);
+}
 
 const pendingCommands: PlayerCommand[] = [];
 let accumulator = 0;
 let hudAccumulator = 0;
 let autosaveAccumulator = 0;
+let renderAccumulator = 0;
+let holdPreStrikerAccumulator = 0;
+let holdToRingPointerId: number | null = null;
 let lastFrameTime = performance.now();
 let hiddenAtMs: number | null = null;
 let canvasPixelW = 390;
 let canvasPixelH = 700;
 let reduceMotion = initialSettings.reduceMotion;
+
+applySettings(initialSettings);
+
+function fireGreatBellWithFeedback(): void {
+  const dullMult =
+    simulation.snapshot.retuneDullRemaining > 0
+      ? content.constants.tuning.retuneDullMultiplier
+      : 1.0;
+  const effectiveA0 =
+    simulation.stats.value('bell.great.a0') * simulation.pileDampeningFactor * dullMult;
+  audio.playStrikeImmediately(simulation.snapshot.greatBellPitch, effectiveA0);
+  haptics.playStrike(effectiveA0, false);
+  cavernRenderer.triggerBellRecoil(false);
+  pendingCommands.push({ type: 'strike', bellID: 0 });
+}
 
 const hud = new HUDController(
   {
@@ -121,11 +158,11 @@ const hud = new HUDController(
     onToggleSound: () => {
       audio.unlock();
       audio.isEnabled = !audio.isEnabled;
+      currentSettings.soundEnabled = audio.isEnabled;
       return audio.isEnabled;
     },
     onSettingsChanged: (settings) => {
-      reduceMotion = settings.reduceMotion;
-      cavernRenderer.setReduceMotion(settings.reduceMotion);
+      applySettings(settings);
       hud.update(simulation);
     },
     onExportCode: () => SaveManager.exportBase64(simulation.snapshot),
@@ -139,6 +176,10 @@ const hud = new HUDController(
       SaveManager.save(simulation.snapshot);
       hud.update(simulation);
       return true;
+    },
+    onCopyDiagnostics: () => SaveManager.buildDiagnostics(simulation.snapshot, currentSettings),
+    onOfflineCollect: () => {
+      audio.playOfflineChord();
     },
     onResetProgress: () => {
       simulation = new Simulation(content, createInitialGameState(content, 1n));
@@ -204,6 +245,20 @@ cavernCanvas.addEventListener('pointerdown', (e) => {
 
   const rect = cavernCanvas.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
+
+  // Spec §9 ("Hold to ring"): holding anywhere in the lower 25% triggers True Strike on every beat
+  const relY = (e.clientY - rect.top) / rect.height;
+  if (currentSettings.holdToRing && relY >= 0.75) {
+    holdToRingPointerId = e.pointerId;
+    holdPreStrikerAccumulator = HOLD_PRE_STRIKER_INTERVAL_SEC;
+    cavernRenderer.setHoldToRing(true, true);
+    if (!simulation.stats.isUnlocked('feature.striker')) {
+      fireGreatBellWithFeedback();
+      holdPreStrikerAccumulator = 0;
+    }
+    return;
+  }
+
   const world = camera.screenToWorld(e.clientX, e.clientY, rect);
 
   const bellX = content.constants.world.bellX;
@@ -214,15 +269,7 @@ cavernCanvas.addEventListener('pointerdown', (e) => {
 
   if (onBell) {
     // Zero-frame bell tap latency on iPhone Safari
-    const dullMult =
-      simulation.snapshot.retuneDullRemaining > 0
-        ? content.constants.tuning.retuneDullMultiplier
-        : 1.0;
-    const effectiveA0 =
-      simulation.stats.value('bell.great.a0') * simulation.pileDampeningFactor * dullMult;
-    audio.playStrikeImmediately(simulation.snapshot.greatBellPitch, effectiveA0);
-    cavernRenderer.triggerBellRecoil(false);
-    pendingCommands.push({ type: 'strike', bellID: 0 });
+    fireGreatBellWithFeedback();
     dragState = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -309,6 +356,11 @@ cavernCanvas.addEventListener('pointermove', (e) => {
 
 function finishPointer(e: PointerEvent): void {
   activePointers.delete(e.pointerId);
+  if (holdToRingPointerId === e.pointerId) {
+    holdToRingPointerId = null;
+    cavernRenderer.setHoldToRing(currentSettings.holdToRing, false);
+    return;
+  }
   if (!dragState || dragState.pointerId !== e.pointerId) return;
 
   const rect = cavernCanvas.getBoundingClientRect();
@@ -399,6 +451,22 @@ window.addEventListener('pagehide', () => {
   SaveManager.save(simulation.snapshot);
 });
 
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (hud.closeActiveOverlay()) {
+      e.preventDefault();
+    }
+    return;
+  }
+  if (e.key === ' ' || e.key === 'Enter') {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || hud.hasOpenModal) return;
+    e.preventDefault();
+    audio.unlock();
+    fireGreatBellWithFeedback();
+  }
+});
+
 hud.update(simulation);
 
 function frame(now: number): void {
@@ -408,16 +476,33 @@ function frame(now: number): void {
   accumulator += dtFrame;
   hudAccumulator += dtFrame;
   autosaveAccumulator += dtFrame;
+  renderAccumulator += dtFrame;
 
   const fixedDT = Simulation.fixedDeltaTime;
   let steps = 0;
   let discoveryTriggered = false;
 
   while (accumulator >= fixedDT && steps < MAX_STEPS_PER_FRAME) {
+    // Spec §9 ("Hold to ring"): fire guaranteed True Strike on every Striker beat while holding
+    if (holdToRingPointerId !== null && currentSettings.holdToRing) {
+      if (simulation.stats.isUnlocked('feature.striker')) {
+        if (canTriggerHoldToRingTrueStrike(simulation.snapshot, simulation.stats)) {
+          pendingCommands.push({ type: 'strike', bellID: 0 });
+        }
+      } else {
+        holdPreStrikerAccumulator += fixedDT;
+        if (holdPreStrikerAccumulator >= HOLD_PRE_STRIKER_INTERVAL_SEC) {
+          holdPreStrikerAccumulator = 0;
+          pendingCommands.push({ type: 'strike', bellID: 0 });
+        }
+      }
+    }
+
     const cmds = pendingCommands.splice(0, pendingCommands.length);
     const events = simulation.step(cmds);
     for (const ev of events) {
       audio.handleEvent(ev);
+      haptics.handleEvent(ev);
       cavernRenderer.handleEvent(ev, simulation);
       if (ev.type === 'discovery') {
         hud.showDiscovery(ev.id, simulation);
@@ -464,7 +549,11 @@ function frame(now: number): void {
   camera.setUnlockedChambers(simulation.snapshot.unlockedChambers);
   camera.setLidBroken(simulation.snapshot.lidBroken);
   camera.update(dtFrame);
-  audio.updateHum(simulation.snapshot.humLevel, simulation.snapshot.crescendoRemaining > 0);
+  audio.updateHum(
+    simulation.snapshot.humLevel,
+    simulation.snapshot.crescendoRemaining > 0,
+    simulation.snapshot.unlockedChambers
+  );
   cavernRenderer.setSelectedPylonID(hud.selectedPylonID);
 
   if (discoveryTriggered) {
@@ -472,26 +561,33 @@ function frame(now: number): void {
     hud.update(simulation);
   }
 
-  const interpFraction = Math.min(Math.max(accumulator / fixedDT, 0), 1);
-  const viewport = camera.getViewport();
-  const topWaves = simulation.topWavesForRendering(MAX_RENDERED_WAVES);
-  waveRenderer.render(
-    topWaves,
-    simulation.stats.value('wall.reflectivity'),
-    simulation.snapshot.prismWalls,
-    simulation.snapshot.unlockedChambers,
-    viewport,
-    simulation.snapshot.tick,
-    interpFraction
-  );
-  cavernRenderer.render(
-    simulation,
-    viewport,
-    dtFrame,
-    interpFraction * fixedDT,
-    canvasPixelW,
-    canvasPixelH
-  );
+  // Spec §10: Battery saver caps rendering at 30 fps while keeping simulation at 60 Hz
+  const shouldRender =
+    !currentSettings.batterySaver || renderAccumulator >= BATTERY_SAVER_RENDER_INTERVAL_SEC;
+  if (shouldRender) {
+    const renderDT = currentSettings.batterySaver ? renderAccumulator : dtFrame;
+    renderAccumulator = 0;
+    const interpFraction = Math.min(Math.max(accumulator / fixedDT, 0), 1);
+    const viewport = camera.getViewport();
+    const topWaves = simulation.topWavesForRendering(MAX_RENDERED_WAVES);
+    waveRenderer.render(
+      topWaves,
+      simulation.stats.value('wall.reflectivity'),
+      simulation.snapshot.prismWalls,
+      simulation.snapshot.unlockedChambers,
+      viewport,
+      simulation.snapshot.tick,
+      interpFraction
+    );
+    cavernRenderer.render(
+      simulation,
+      viewport,
+      renderDT,
+      interpFraction * fixedDT,
+      canvasPixelW,
+      canvasPixelH
+    );
+  }
 
   if (hudAccumulator >= HUD_UPDATE_INTERVAL_SEC) {
     hudAccumulator = 0;
@@ -507,3 +603,10 @@ function frame(now: number): void {
 }
 
 requestAnimationFrame(frame);
+
+// Register offline-first PWA Service Worker (M6 Ship)
+if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+  });
+}

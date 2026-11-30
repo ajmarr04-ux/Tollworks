@@ -45,16 +45,20 @@ export class WebAudioEngine {
   private nextVoiceID = 1;
   private pendingStrikes: Array<{ pitch: Pitch; timeMs: number }> = [];
   private fractureTimestamps: number[] = [];
+  private allFractureTimestamps: number[] = [];
   private lastChuteTimeMs = -Infinity;
   private lastRelayTimeMs = -Infinity;
   private lastBlockedTimeMs = -Infinity;
   private lastStruckPitch: Pitch = 'quartz';
   private enabled = true;
+  private strikerTickEnabled = true;
 
-  // Sustained Hum drone + Crescendo choir pad (Spec Section 8)
+  // Sustained Hum drone + Crescendo choir pad + fracture shimmer bed (Spec Section 8)
   private droneGain: GainNode | null = null;
   private droneFilter: BiquadFilterNode | null = null;
+  private dronePitchGains: GainNode[] = [];
   private crescendoGain: GainNode | null = null;
+  private shimmerGain: GainNode | null = null;
   private droneInitialized = false;
 
   get isEnabled(): boolean {
@@ -71,6 +75,10 @@ export class WebAudioEngine {
     }
   }
 
+  setStrikerTickEnabled(value: boolean): void {
+    this.strikerTickEnabled = value;
+  }
+
   /** Must be called from a user gesture (pointerdown/touchstart) on iOS Safari. */
   unlock(): void {
     if (!this.ctx) {
@@ -78,9 +86,18 @@ export class WebAudioEngine {
       if (!AudioCtx) return;
       this.ctx = new AudioCtx({ latencyHint: 'interactive' });
 
+      // Soft master bus limiter so peak 24-voice cascades + Crescendo + Seal gong never clip
+      const compressor = this.ctx.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 6;
+      compressor.attack.value = 0.005;
+      compressor.release.value = 0.15;
+      compressor.connect(this.ctx.destination);
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.enabled ? 1.0 : 0.0;
-      this.masterGain.connect(this.ctx.destination);
+      this.masterGain.connect(compressor);
 
       this.dryGain = this.ctx.createGain();
       this.dryGain.gain.value = 0.72;
@@ -110,8 +127,8 @@ export class WebAudioEngine {
     }
   }
 
-  /** Smoothly modulates the sustained Hum pad & Crescendo choir layer. */
-  updateHum(humLevel: number, inCrescendo: boolean): void {
+  /** Smoothly modulates the sustained Hum pad, Crescendo choir layer, and fracture shimmer bed. */
+  updateHum(humLevel: number, inCrescendo: boolean, unlockedChambers = 5): void {
     if (!this.ctx || !this.droneGain || !this.droneFilter || !this.crescendoGain) return;
     const h = this.enabled ? Math.min(Math.max(humLevel, 0), 1) : 0;
     const now = this.ctx.currentTime;
@@ -120,6 +137,32 @@ export class WebAudioEngine {
     this.droneGain.gain.setTargetAtTime(targetGain, now, 0.18);
     this.droneFilter.frequency.setTargetAtTime(targetCutoff, now, 0.22);
     this.crescendoGain.gain.setTargetAtTime(this.enabled && inCrescendo ? 0.11 : 0.0, now, 0.35);
+
+    // Open pentatonic drone voices progressively as chambers/pitches unlock
+    const activePitches = Math.max(1, Math.min(unlockedChambers, this.dronePitchGains.length));
+    const perVoice = 0.75 / activePitches;
+    for (let i = 0; i < this.dronePitchGains.length; i++) {
+      this.dronePitchGains[i].gain.setTargetAtTime(i < activePitches ? perVoice : 0.0, now, 0.4);
+    }
+
+    // Crossfade fracture shimmer bed when fracture rate exceeds 12/s (Spec Section 8)
+    if (this.shimmerGain) {
+      const perfNow = performance.now();
+      this.allFractureTimestamps = this.allFractureTimestamps.filter((t) => perfNow - t <= 1000);
+      const shimmerTarget = this.enabled
+        ? WebAudioEngine.shimmerGainForRate(this.allFractureTimestamps.length)
+        : 0;
+      this.shimmerGain.gain.setTargetAtTime(shimmerTarget, now, 0.25);
+    }
+  }
+
+  /** Soft pentatonic chord played when the offline progress card is shown/collected (Spec §11). */
+  playOfflineChord(): void {
+    this.unlock();
+    if (!this.enabled) return;
+    this.playSample('bell_secondary_c', 0.36);
+    this.playSample('bell_secondary_e', 0.28);
+    this.playSample('bell_secondary_g', 0.26);
   }
 
   playStrikeImmediately(pitch: Pitch, amplitude: number): void {
@@ -165,6 +208,7 @@ export class WebAudioEngine {
         break;
       }
       case 'crystalFractured': {
+        this.allFractureTimestamps.push(now);
         this.fractureTimestamps = this.fractureTimestamps.filter((t) => now - t <= 1000);
         if (this.fractureTimestamps.length >= WebAudioEngine.MAX_FRACTURES_PER_SEC) return;
         this.fractureTimestamps.push(now);
@@ -226,7 +270,9 @@ export class WebAudioEngine {
         break;
       }
       case 'beat':
-        this.playSample('striker_tick', 0.28);
+        if (this.strikerTickEnabled) {
+          this.playSample('striker_tick', 0.28);
+        }
         break;
       case 'trueStrike':
         this.playSample(`bell_secondary_${PITCH_SUFFIX[this.lastStruckPitch]}`, 0.55);
@@ -297,24 +343,26 @@ export class WebAudioEngine {
     const droneGain = ctx.createGain();
     droneGain.gain.value = 0;
 
-    // Pentatonic C2 + G2 + D3 sustained pad
-    const freqs = [65.41, 98.0, 146.83];
-    for (const f of freqs) {
+    // Pentatonic C2, D2, E2, G2, A2 sustained pad (opened as chambers unlock)
+    const freqs = [65.41, 73.42, 82.41, 98.0, 110.0];
+    this.dronePitchGains = [];
+    for (let i = 0; i < freqs.length; i++) {
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.value = f;
+      osc.frequency.value = freqs[i];
       const g = ctx.createGain();
-      g.gain.value = 0.33;
+      g.gain.value = i === 0 ? 0.5 : 0.0;
       osc.connect(g);
       g.connect(filter);
       osc.start();
+      this.dronePitchGains.push(g);
     }
 
     filter.connect(droneGain);
     droneGain.connect(this.masterGain);
     droneGain.connect(reverbNode);
 
-    // Crescendo choir / sub swell layer (C3 + E3 + G3 + C1 sub)
+    // Crescendo choir / sub swell layer (C3 + E3 + G3 + C2 sub)
     const crescGain = ctx.createGain();
     crescGain.gain.value = 0;
     const crescFreqs = [65.41, 130.81, 164.81, 196.0];
@@ -331,9 +379,42 @@ export class WebAudioEngine {
     crescGain.connect(reverbNode);
     crescGain.connect(this.masterGain);
 
+    // Looping glassy shimmer bed crossfaded above 12 fractures/sec (Spec Section 8)
+    const shimmerFilter = ctx.createBiquadFilter();
+    shimmerFilter.type = 'bandpass';
+    shimmerFilter.frequency.value = 1480;
+    shimmerFilter.Q.value = 1.4;
+
+    const shimmerGain = ctx.createGain();
+    shimmerGain.gain.value = 0;
+
+    const shimmerFreqs = [1046.5, 1318.5, 1567.98, 2093.0]; // C6, E6, G6, C7
+    for (let i = 0; i < shimmerFreqs.length; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = shimmerFreqs[i];
+      osc.detune.value = (i - 1.5) * 4.5;
+      const g = ctx.createGain();
+      g.gain.value = 0.18;
+      osc.connect(g);
+      g.connect(shimmerFilter);
+      osc.start();
+    }
+    shimmerFilter.connect(shimmerGain);
+    shimmerGain.connect(reverbNode);
+
     this.droneFilter = filter;
     this.droneGain = droneGain;
     this.crescendoGain = crescGain;
+    this.shimmerGain = shimmerGain;
+  }
+
+  static shimmerGainForRate(fracturesPerSec: number): number {
+    if (!Number.isFinite(fracturesPerSec) || fracturesPerSec <= WebAudioEngine.MAX_FRACTURES_PER_SEC) {
+      return 0;
+    }
+    const overflow = fracturesPerSec - WebAudioEngine.MAX_FRACTURES_PER_SEC;
+    return Math.min(0.015 + overflow * 0.008, 0.11);
   }
 
   static loudnessGain(amplitude: number): number {

@@ -35,11 +35,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run unit & determinism tests
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit, determinism, migration & performance tests
         run: npm test
+
+      - name: Run 3-policy balance bot (milestone CSV)
+        run: npm run balancebot
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Verify PWA assets & log bundle size
+        run: |
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          test -f dist/apple-touch-icon.png
+          test -f dist/icon-192.png
+          test -f dist/icon-512.png
+          du -sh dist dist/assets dist/audio
 
       - name: Upload Pages artifact
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

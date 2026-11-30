@@ -27,6 +27,7 @@ import {
 } from '../core/types';
 import type { UserSettings } from '../persistence/SaveManager';
 import { SaveManager } from '../persistence/SaveManager';
+import { STRINGS } from './strings';
 
 const STRUCTURE_ICONS: Record<string, string> = {
   great_bell:
@@ -109,15 +110,22 @@ export interface HUDCallbacks {
   onSettingsChanged: (settings: UserSettings) => void;
   onExportCode: () => string;
   onImportCode: (code: string) => boolean;
+  onCopyDiagnostics: () => string;
+  onOfflineCollect: () => void;
   onResetProgress: () => void;
 }
 
 export class HUDController {
+  private readonly appShell = document.getElementById('app-shell') as HTMLElement;
+  private readonly cavernSrSummary = document.getElementById('cavern-sr-summary') as HTMLElement;
   private readonly humBarTrack = document.getElementById('hum-bar-track') as HTMLElement;
   private readonly humBarFill = document.getElementById('hum-bar-fill') as HTMLElement;
   private readonly humLabel = document.getElementById('hum-label') as HTMLElement;
 
   private readonly currencyChip = document.getElementById('currency-chip') as HTMLElement;
+  private readonly currencyRatesPopover = document.getElementById(
+    'currency-rates-popover'
+  ) as HTMLElement;
   private readonly quartzValue = document.getElementById('quartz-value') as HTMLElement;
   private readonly amberItem = document.getElementById('amber-item') as HTMLElement;
   private readonly amberValue = document.getElementById('amber-value') as HTMLElement;
@@ -195,6 +203,9 @@ export class HUDController {
   private readonly btnCloseModal = document.getElementById('btn-close-modal') as HTMLButtonElement;
   private readonly btnExport = document.getElementById('btn-export-save') as HTMLButtonElement;
   private readonly btnImport = document.getElementById('btn-import-save') as HTMLButtonElement;
+  private readonly btnCopyDiagnostics = document.getElementById(
+    'btn-copy-diagnostics'
+  ) as HTMLButtonElement;
   private readonly btnReset = document.getElementById('btn-reset-save') as HTMLButtonElement;
   private readonly saveTextarea = document.getElementById('save-code-input') as HTMLTextAreaElement;
   private readonly saveStatus = document.getElementById('save-status') as HTMLElement;
@@ -204,6 +215,28 @@ export class HUDController {
   private readonly toggleReduceMotion = document.getElementById(
     'toggle-reduce-motion'
   ) as HTMLInputElement;
+  private readonly toggleHoldToRing = document.getElementById(
+    'toggle-hold-to-ring'
+  ) as HTMLInputElement;
+  private readonly toggleHighContrast = document.getElementById(
+    'toggle-high-contrast'
+  ) as HTMLInputElement;
+  private readonly toggleDamageNumbers = document.getElementById(
+    'toggle-damage-numbers'
+  ) as HTMLInputElement;
+  private readonly toggleLeftHanded = document.getElementById(
+    'toggle-left-handed'
+  ) as HTMLInputElement;
+  private readonly toggleLargeText = document.getElementById(
+    'toggle-large-text'
+  ) as HTMLInputElement;
+  private readonly toggleBatterySaver = document.getElementById(
+    'toggle-battery-saver'
+  ) as HTMLInputElement;
+  private readonly toggleStrikerTick = document.getElementById(
+    'toggle-striker-tick'
+  ) as HTMLInputElement;
+  private readonly toggleHaptics = document.getElementById('toggle-haptics') as HTMLInputElement;
 
   private readonly dockButtons = new Map<string, HTMLButtonElement>();
   private openStructureID: string | null = null;
@@ -219,11 +252,14 @@ export class HUDController {
   private lastDiscoveryShown: string | null = null;
   private resetArmed = false;
   private holdTimer: number | null = null;
+  private rateHoldTimer: number | null = null;
+  private ratesVisible = false;
+  private lastSrSummaryMs = -Infinity;
 
   constructor(private readonly callbacks: HUDCallbacks, initialSettings: UserSettings) {
     this.settings = { ...initialSettings };
-    this.toggleScientific.checked = this.settings.scientificNotation;
-    this.toggleReduceMotion.checked = this.settings.reduceMotion;
+    this.syncSettingsControls();
+    this.applyShellAccessibilityClasses();
 
     this.btnCloseSheet.addEventListener('click', () => this.closeSheet());
     this.btnClosePylonPopover.addEventListener('click', () => this.closePylonPopover());
@@ -233,6 +269,34 @@ export class HUDController {
     });
     this.toggleLoomEnabled.addEventListener('change', () => {
       this.callbacks.onToggleLoom(this.toggleLoomEnabled.checked);
+    });
+
+    // Spec §9: long-press (or hover) on currency chip shows per-second shard rates
+    this.currencyChip.addEventListener('pointerdown', () => {
+      if (this.rateHoldTimer !== null) window.clearTimeout(this.rateHoldTimer);
+      this.rateHoldTimer = window.setTimeout(() => {
+        this.ratesVisible = true;
+        this.currencyRatesPopover.classList.remove('hidden');
+      }, 320);
+    });
+    const endCurrencyHold = () => {
+      if (this.rateHoldTimer !== null) {
+        window.clearTimeout(this.rateHoldTimer);
+        this.rateHoldTimer = null;
+      }
+      if (this.ratesVisible) {
+        this.ratesVisible = false;
+        this.currencyRatesPopover.classList.add('hidden');
+      }
+    };
+    this.currencyChip.addEventListener('pointerup', endCurrencyHold);
+    this.currencyChip.addEventListener('pointercancel', endCurrencyHold);
+    this.currencyChip.addEventListener('pointerleave', endCurrencyHold);
+    this.currencyChip.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse') {
+        this.ratesVisible = true;
+        this.currencyRatesPopover.classList.remove('hidden');
+      }
     });
 
     for (const btn of this.buyModeButtons) {
@@ -248,14 +312,14 @@ export class HUDController {
 
     this.btnSound.addEventListener('click', () => {
       const enabled = this.callbacks.onToggleSound();
-      this.iconSoundOn.classList.toggle('hidden', !enabled);
-      this.iconSoundOff.classList.toggle('hidden', enabled);
-      this.btnSound.classList.toggle('muted', !enabled);
+      this.settings.soundEnabled = enabled;
+      SaveManager.saveSettings(this.settings);
+      this.syncSoundIcon(enabled);
     });
 
     this.btnSave.addEventListener('click', () => {
       this.resetArmed = false;
-      this.btnReset.textContent = 'Reset Progress';
+      this.btnReset.textContent = STRINGS.settings.resetBtn;
       this.saveStatus.textContent = '';
       this.saveModal.classList.remove('hidden');
     });
@@ -265,45 +329,65 @@ export class HUDController {
       if (e.target === this.saveModal) this.saveModal.classList.add('hidden');
     });
 
-    this.toggleScientific.addEventListener('change', () => {
-      this.settings.scientificNotation = this.toggleScientific.checked;
-      SaveManager.saveSettings(this.settings);
-      this.callbacks.onSettingsChanged({ ...this.settings });
-    });
+    const bindSetting = (el: HTMLInputElement, key: keyof UserSettings) => {
+      el.addEventListener('change', () => {
+        this.settings[key] = el.checked;
+        SaveManager.saveSettings(this.settings);
+        this.applyShellAccessibilityClasses();
+        this.callbacks.onSettingsChanged({ ...this.settings });
+      });
+    };
 
-    this.toggleReduceMotion.addEventListener('change', () => {
-      this.settings.reduceMotion = this.toggleReduceMotion.checked;
-      SaveManager.saveSettings(this.settings);
-      this.callbacks.onSettingsChanged({ ...this.settings });
-    });
+    bindSetting(this.toggleScientific, 'scientificNotation');
+    bindSetting(this.toggleReduceMotion, 'reduceMotion');
+    bindSetting(this.toggleHoldToRing, 'holdToRing');
+    bindSetting(this.toggleHighContrast, 'highContrastRings');
+    bindSetting(this.toggleDamageNumbers, 'showDamageNumbers');
+    bindSetting(this.toggleLeftHanded, 'leftHanded');
+    bindSetting(this.toggleLargeText, 'largeText');
+    bindSetting(this.toggleBatterySaver, 'batterySaver');
+    bindSetting(this.toggleStrikerTick, 'strikerTickEnabled');
+    bindSetting(this.toggleHaptics, 'hapticsEnabled');
 
     this.btnExport.addEventListener('click', async () => {
       const code = this.callbacks.onExportCode();
       this.saveTextarea.value = code;
       try {
         await navigator.clipboard.writeText(code);
-        this.saveStatus.textContent = 'Save code copied to clipboard.';
+        this.saveStatus.textContent = STRINGS.settings.statusExportCopied;
       } catch {
         this.saveTextarea.select();
-        this.saveStatus.textContent = 'Save code generated above — copy it manually.';
+        this.saveStatus.textContent = STRINGS.settings.statusExportManual;
       }
     });
 
     this.btnImport.addEventListener('click', () => {
       const ok = this.callbacks.onImportCode(this.saveTextarea.value);
       this.saveStatus.textContent = ok
-        ? 'Save imported! Progress restored.'
-        : 'Invalid save code. Please check and try again.';
+        ? STRINGS.settings.statusImportOk
+        : STRINGS.settings.statusImportInvalid;
+    });
+
+    this.btnCopyDiagnostics.addEventListener('click', async () => {
+      const diag = this.callbacks.onCopyDiagnostics();
+      this.saveTextarea.value = diag;
+      try {
+        await navigator.clipboard.writeText(diag);
+        this.saveStatus.textContent = STRINGS.settings.statusDiagCopied;
+      } catch {
+        this.saveTextarea.select();
+        this.saveStatus.textContent = STRINGS.settings.statusDiagManual;
+      }
     });
 
     this.btnReset.addEventListener('click', () => {
       if (!this.resetArmed) {
         this.resetArmed = true;
-        this.btnReset.textContent = 'Tap again to confirm reset';
+        this.btnReset.textContent = STRINGS.settings.resetConfirmBtn;
         return;
       }
       this.resetArmed = false;
-      this.btnReset.textContent = 'Reset Progress';
+      this.btnReset.textContent = STRINGS.settings.resetBtn;
       SaveManager.clear();
       this.closeSheet();
       this.closePylonPopover();
@@ -322,18 +406,92 @@ export class HUDController {
       if (cb) cb();
     });
 
-    const closeOffline = () => this.offlineModal.classList.add('hidden');
+    const closeOffline = () => {
+      this.offlineModal.classList.add('hidden');
+      this.callbacks.onOfflineCollect();
+    };
     this.btnCloseOffline.addEventListener('click', closeOffline);
     this.btnCollectOffline.addEventListener('click', closeOffline);
+  }
+
+  private syncSettingsControls(): void {
+    this.toggleScientific.checked = this.settings.scientificNotation;
+    this.toggleReduceMotion.checked = this.settings.reduceMotion;
+    this.toggleHoldToRing.checked = this.settings.holdToRing;
+    this.toggleHighContrast.checked = this.settings.highContrastRings;
+    this.toggleDamageNumbers.checked = this.settings.showDamageNumbers;
+    this.toggleLeftHanded.checked = this.settings.leftHanded;
+    this.toggleLargeText.checked = this.settings.largeText;
+    this.toggleBatterySaver.checked = this.settings.batterySaver;
+    this.toggleStrikerTick.checked = this.settings.strikerTickEnabled;
+    this.toggleHaptics.checked = this.settings.hapticsEnabled;
+    this.syncSoundIcon(this.settings.soundEnabled);
+  }
+
+  private syncSoundIcon(enabled: boolean): void {
+    this.iconSoundOn.classList.toggle('hidden', !enabled);
+    this.iconSoundOff.classList.toggle('hidden', enabled);
+    this.btnSound.classList.toggle('muted', !enabled);
+    this.btnSound.setAttribute('aria-pressed', String(!enabled));
+  }
+
+  private applyShellAccessibilityClasses(): void {
+    this.appShell.classList.toggle('left-handed', this.settings.leftHanded);
+    this.appShell.classList.toggle('large-text', this.settings.largeText);
+    this.appShell.classList.toggle('reduce-motion', this.settings.reduceMotion);
+  }
+
+  get hasOpenModal(): boolean {
+    return (
+      !this.saveModal.classList.contains('hidden') ||
+      !this.loomModal.classList.contains('hidden') ||
+      !this.endingModal.classList.contains('hidden') ||
+      !this.offlineModal.classList.contains('hidden')
+    );
+  }
+
+  /** Closes the topmost open modal, popover, or structure sheet (used by Escape key). */
+  closeActiveOverlay(): boolean {
+    if (!this.saveModal.classList.contains('hidden')) {
+      this.saveModal.classList.add('hidden');
+      return true;
+    }
+    if (!this.loomModal.classList.contains('hidden')) {
+      this.closeLoom();
+      return true;
+    }
+    if (!this.offlineModal.classList.contains('hidden')) {
+      this.offlineModal.classList.add('hidden');
+      this.callbacks.onOfflineCollect();
+      return true;
+    }
+    if (!this.endingModal.classList.contains('hidden')) {
+      this.endingModal.classList.add('hidden');
+      const cb = this.onEndingContinueCallback;
+      this.onEndingContinueCallback = null;
+      if (cb) cb();
+      return true;
+    }
+    if (this.activePylonPopoverID !== null) {
+      this.closePylonPopover();
+      return true;
+    }
+    if (this.openStructureID !== null) {
+      this.closeSheet();
+      return true;
+    }
+    return false;
   }
 
   showEndingOverlay(sim: Simulation, onReturnToCavern: () => void): void {
     const elapsedSec = Math.max(0, Math.round(sim.snapshot.stats.runElapsedSec));
     const mins = Math.floor(elapsedSec / 60);
     const secs = elapsedSec % 60;
-    const recastText =
-      sim.snapshot.recastCount > 0 ? ` · Recast #${sim.snapshot.recastCount}` : '';
-    this.endingStatsLine.textContent = `Run time: ${mins}m ${String(secs).padStart(2, '0')}s${recastText}`;
+    this.endingStatsLine.textContent = STRINGS.ending.runStats(
+      mins,
+      secs,
+      sim.snapshot.recastCount
+    );
     this.onEndingContinueCallback = onReturnToCavern;
     this.endingModal.classList.remove('hidden');
   }
@@ -346,7 +504,7 @@ export class HUDController {
     const remMins = mins % 60;
     const timeStr = hrs > 0 ? `${hrs}h ${remMins}m` : `${Math.max(1, remMins)}m`;
     const effPct = Math.round(report.efficiency * 100);
-    this.offlineSummary.textContent = `Away for ${timeStr} (${effPct}% idle efficiency, capped at 12h).`;
+    this.offlineSummary.textContent = STRINGS.offline.summary(timeStr, effPct);
     this.offlineEarningsList.innerHTML = '';
     for (const pitch of PITCH_ORDER) {
       const amt = report.earnings[pitch] ?? 0;
@@ -543,6 +701,59 @@ export class HUDController {
         this.closePylonPopover();
       }
     }
+
+    if (this.ratesVisible && hasStruck) {
+      this.updateCurrencyRatesPopover(sim, sci);
+    }
+
+    // Spec §9: VoiceOver / screen-reader summary refreshes every 5 seconds
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastSrSummaryMs >= 5000) {
+      this.lastSrSummaryMs = nowMs;
+      this.updateScreenReaderSummary(sim);
+    }
+  }
+
+  private updateCurrencyRatesPopover(sim: Simulation, sci: boolean): void {
+    const state = sim.snapshot;
+    const stats = sim.listeningStats;
+    const parts: string[] = [];
+    for (let i = 0; i < PITCH_ORDER.length; i++) {
+      const pitch = PITCH_ORDER[i];
+      if (i >= state.unlockedChambers && state.lifetimeCurrencies[pitch] <= 0) continue;
+      const rate = stats.shardsPerSecByPitch[pitch] ?? 0;
+      parts.push(
+        `<span class="rate-pill"><span class="curr-dot ${pitch}" aria-hidden="true"></span>${STRINGS.aria.ratePerSec(formatNumber(rate, sci))}</span>`
+      );
+    }
+    this.currencyRatesPopover.innerHTML = parts.join('');
+  }
+
+  private updateScreenReaderSummary(sim: Simulation): void {
+    const state = sim.snapshot;
+    const humPct = Math.round(state.humLevel * 100);
+    const chamberH = sim.content.constants.world.chamberHeight;
+    const standing = state.crystals.filter((c) => c.hp > 0 && c.kind !== 'seal').length;
+
+    let sealSummary: string;
+    if (state.lidBroken) {
+      sealSummary = STRINGS.aria.lidOpenSummary;
+    } else if (state.unlockedChambers >= 6) {
+      const remainingBands = state.crystals.filter(
+        (c) => c.kind === 'seal' && c.hp > 0 && c.position.y >= 5 * chamberH
+      ).length;
+      sealSummary = STRINGS.aria.lidBandSummary(remainingBands);
+    } else {
+      const stage = state.sealStages[state.unlockedChambers] ?? 0;
+      sealSummary = STRINGS.aria.sealStageSummary(state.unlockedChambers, stage);
+    }
+
+    this.cavernSrSummary.textContent = STRINGS.aria.cavernSummary(
+      humPct,
+      standing,
+      sealSummary,
+      state.crescendoRemaining > 0
+    );
   }
 
   private countAffordableUpgrades(structureID: string, sim: Simulation): number {
@@ -661,6 +872,10 @@ export class HUDController {
         buyBtn.disabled = !affordable;
         buyBtn.classList.toggle('affordable', affordable);
         row.classList.toggle('affordable', affordable);
+        buyBtn.setAttribute(
+          'aria-label',
+          STRINGS.aria.buyUpgradeLabel(titleEl.textContent ?? def.id, buyBtn.textContent ?? '')
+        );
       }
     }
   }

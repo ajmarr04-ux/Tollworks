@@ -135,3 +135,14 @@ export function evaluateManualStrike(
 
   return 1.0;
 }
+
+/**
+ * Spec Section 9 ("Hold to ring"): returns true on the exact frame a held pointer in the
+ * lower 25% of the screen should trigger a True Strike on the upcoming Striker beat.
+ */
+export function canTriggerHoldToRingTrueStrike(state: GameState, stats: StatSheet): boolean {
+  if (!stats.isUnlocked('feature.striker')) return false;
+  if (state.striker.beatConsumed) return false;
+  const windowSec = stats.value('striker.true_strike_window');
+  return state.striker.beatTimer > 0 && state.striker.beatTimer <= Math.min(windowSec, 0.05);
+}

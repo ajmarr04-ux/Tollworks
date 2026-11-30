@@ -978,3 +978,124 @@ body {
   background: #d9534f;
   color: #ffffff;
 }
+
+/* M6 Accessibility, Currency Rates & Focus Polish */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #f2a93b;
+  outline-offset: 2px;
+}
+
+.currency-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.currency-rates-popover {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(14, 17, 22, 0.92);
+  border: 1px solid rgba(237, 239, 245, 0.16);
+  font-size: 0.72rem;
+  color: #cdd6e2;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.rate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-section-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #9aa4b2;
+  margin-top: 10px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.settings-section-label:first-child {
+  margin-top: 0;
+}
+
+/* Left-handed mode (Spec §9): mirrors dock, top bar, sheet header, and card controls */
+.app-shell.left-handed .top-hud {
+  flex-direction: row-reverse;
+}
+
+.app-shell.left-handed .currency-wrap {
+  align-items: flex-end;
+}
+
+.app-shell.left-handed .dock-strip {
+  flex-direction: row-reverse;
+}
+
+.app-shell.left-handed .sheet-header {
+  flex-direction: row-reverse;
+}
+
+.app-shell.left-handed .card-main {
+  flex-direction: row-reverse;
+}
+
+/* Large panel text mode (Spec §9 Dynamic Type equivalent) */
+.app-shell.large-text .structure-sheet,
+.app-shell.large-text .modal-sheet {
+  font-size: 1.14rem;
+}
+
+.app-shell.large-text .card-title {
+  font-size: 1.05rem;
+}
+
+.app-shell.large-text .card-delta,
+.app-shell.large-text .card-lvl,
+.app-shell.large-text .setting-row {
+  font-size: 0.95rem;
+}
+
+.app-shell.large-text .buy-btn {
+  min-height: 44px;
+  font-size: 0.92rem;
+}
+
+.app-shell.large-text .dock-label {
+  font-size: 0.74rem;
+}
+
+/* Reduce Motion (Spec §9) */
+.app-shell.reduce-motion *,
+.app-shell.reduce-motion *::before,
+.app-shell.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+

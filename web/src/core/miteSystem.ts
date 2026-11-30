@@ -93,7 +93,7 @@ export function applyMiteRoles(state: GameState, stats: StatSheet): void {
 }
 
 export class MiteSystem {
-  private stunnedWavePairs = new Set<string>();
+  private stunnedWavePairs = new Map<number, Set<number>>();
 
   step(
     state: GameState,
@@ -460,7 +460,8 @@ export class MiteSystem {
     let newlyStunned = 0;
 
     const aliveWaveIDs = new Set<number>();
-    for (const w of activeWaves) {
+    for (let wi = 0; wi < activeWaves.length; wi++) {
+      const w = activeWaves[wi];
       aliveWaveIDs.add(w.id);
       const prevAge = Math.max(0, (state.tick - w.birthTick) * dt);
       const nextAge = Math.max(0, (state.tick + 1 - w.birthTick) * dt);
@@ -469,12 +470,28 @@ export class MiteSystem {
       const ampNow = waveAmplitude(w, nextAge);
       if (ampNow <= threshold) continue;
 
-      for (const mite of state.mites) {
-        const dist = Math.hypot(mite.x - w.origin.x, mite.y - w.origin.y);
-        if (!(rPrev < dist && dist <= rNow)) continue;
-        const pairKey = `${w.id}:${mite.id}`;
-        if (this.stunnedWavePairs.has(pairKey)) continue;
-        this.stunnedWavePairs.add(pairKey);
+      const rPrevSq = rPrev * rPrev;
+      const rNowSq = rNow * rNow;
+      const ox = w.origin.x;
+      const oy = w.origin.y;
+      let stunnedSet = this.stunnedWavePairs.get(w.id);
+
+      for (let mi = 0; mi < state.mites.length; mi++) {
+        const mite = state.mites[mi];
+        const dy = mite.y - oy;
+        if (dy > rNow || dy < -rNow) continue;
+        const dx = mite.x - ox;
+        if (dx > rNow || dx < -rNow) continue;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= rPrevSq || distSq > rNowSq) continue;
+
+        if (stunnedSet) {
+          if (stunnedSet.has(mite.id)) continue;
+          stunnedSet.add(mite.id);
+        } else {
+          stunnedSet = new Set<number>([mite.id]);
+          this.stunnedWavePairs.set(w.id, stunnedSet);
+        }
         mite.state = 'stunned';
         mite.stunRemaining = stunDuration;
         newlyStunned += 1;
@@ -485,10 +502,9 @@ export class MiteSystem {
       events.push({ type: 'mitesStunned', count: newlyStunned });
     }
 
-    for (const key of this.stunnedWavePairs) {
-      const waveID = Number(key.slice(0, key.indexOf(':')));
+    for (const waveID of this.stunnedWavePairs.keys()) {
       if (!aliveWaveIDs.has(waveID)) {
-        this.stunnedWavePairs.delete(key);
+        this.stunnedWavePairs.delete(waveID);
       }
     }
   }

@@ -160,7 +160,7 @@ export function expandWaveImages(
 
 export class WaveSystem {
   private waves: Wave[] = [];
-  private hitTriples = new Set<string>();
+  private hitTriplesByWave = new Map<number, Set<number>>();
   private hitBuffers = new Map<number, HitWindow>();
 
   get activeWaves(): readonly Wave[] {
@@ -169,7 +169,7 @@ export class WaveSystem {
 
   clear(): void {
     this.waves = [];
-    this.hitTriples.clear();
+    this.hitTriplesByWave.clear();
     this.hitBuffers.clear();
   }
 
@@ -296,11 +296,19 @@ export class WaveSystem {
     const mirrorEmissions: MirrorEmission[] = [];
     const hollowBursts: HollowBurst[] = [];
 
-    for (const wave of this.waves) {
+    // Pre-filter active unlocked crystals once per tick
+    const activeCrystals = state.crystals.filter(
+      (c) => c.isAlive && c.chamberIndex <= state.unlockedChambers
+    );
+
+    for (let wi = 0; wi < this.waves.length; wi++) {
+      const wave = this.waves[wi];
       const prevAge = Math.max(0, (tick - wave.birthTick) * dt);
       const nextAge = Math.max(0, (tick + 1 - wave.birthTick) * dt);
       const rPrev = waveRadius(wave, prevAge);
       const rNow = waveRadius(wave, nextAge);
+      const rPrevSq = rPrev * rPrev;
+      const rNowSq = rNow * rNow;
       const ampNow = waveAmplitude(wave, nextAge);
       const images = expandWaveImages(
         wave,
@@ -310,30 +318,38 @@ export class WaveSystem {
         maxUnlockedPitchIdx
       );
       const originChamber = chamberIndexForY(wave.origin.y, chamberH);
+      const waveOriginY = wave.origin.y;
+      let waveHitSet = this.hitTriplesByWave.get(wave.id);
 
-      for (const img of images) {
+      for (let ii = 0; ii < images.length; ii++) {
+        const img = images[ii];
         const variantAmpMult = img.imageIndex === 0 ? directMult : 1.0;
         const baseEffAmp = ampNow * img.ampMultiplier * variantAmpMult;
         if (baseEffAmp <= 1e-6) continue;
+        const imgOriginX = img.origin.x;
 
-        for (const crystal of state.crystals) {
-          if (!crystal.isAlive) continue;
-          if (crystal.chamberIndex > state.unlockedChambers) continue;
-
-          const dx = crystal.position.x - img.origin.x;
-          const dy = crystal.position.y - img.origin.y;
-          if (Math.abs(dx) > rNow || Math.abs(dy) > rNow) continue;
+        for (let ci = 0; ci < activeCrystals.length; ci++) {
+          const crystal = activeCrystals[ci];
+          const dy = crystal.position.y - waveOriginY;
+          if (dy > rNow || dy < -rNow) continue;
+          const dx = crystal.position.x - imgOriginX;
+          if (dx > rNow || dx < -rNow) continue;
           const distSq = dx * dx + dy * dy;
-          if (distSq <= rPrev * rPrev || distSq > rNow * rNow) continue;
+          if (distSq <= rPrevSq || distSq > rNowSq) continue;
 
           // Prevent a Mirror or Hollow crystal from immediately re-hitting itself on its own emission
           if ((wave.sourceKind === 'mirror' || wave.sourceKind === 'hollow') && distSq < 16 && nextAge < 0.05) {
             continue;
           }
 
-          const tripleKey = `${wave.id}:${img.imageIndex}:${crystal.socketID}`;
-          if (this.hitTriples.has(tripleKey)) continue;
-          this.hitTriples.add(tripleKey);
+          const packedKey = crystal.socketID * 8 + img.imageIndex;
+          if (waveHitSet) {
+            if (waveHitSet.has(packedKey)) continue;
+            waveHitSet.add(packedKey);
+          } else {
+            waveHitSet = new Set<number>([packedKey]);
+            this.hitTriplesByWave.set(wave.id, waveHitSet);
+          }
 
           // Damper Moss (Spec Section 3 & 4): mossy wall segments have rho = 0
           if (
@@ -488,24 +504,19 @@ export class WaveSystem {
     const minAmp = content.constants.waves.expireMinAmplitude;
     const maxRadius = content.constants.waves.expireMaxRadius;
     const surviving: Wave[] = [];
-    const aliveIDs = new Set<number>();
 
-    for (const w of this.waves) {
+    for (let i = 0; i < this.waves.length; i++) {
+      const w = this.waves[i];
       const age = Math.max(0, (nextTick - w.birthTick) * dt);
       if (waveAmplitude(w, age) >= minAmp && waveRadius(w, age) <= maxRadius) {
         surviving.push(w);
-        aliveIDs.add(w.id);
+      } else {
+        this.hitTriplesByWave.delete(w.id);
       }
     }
 
     if (surviving.length !== this.waves.length) {
       this.waves = surviving;
-      for (const key of this.hitTriples) {
-        const waveID = Number(key.slice(0, key.indexOf(':')));
-        if (!aliveIDs.has(waveID)) {
-          this.hitTriples.delete(key);
-        }
-      }
     }
   }
 

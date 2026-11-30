@@ -115,4 +115,19 @@ Per Spec Section 13 ("If a spec rule is ambiguous, choose the simplest reading, 
 - **Context:** Running the M5 Lid Solvability Bot revealed two tuning mismatches against the 6-chamber cavern (`y = 4200`) and capped `bell.heavier_clapper` (`max = 30`, `a0 = 8,078`): (1) `expireMaxRadius = 2400 u` prevented floor-level waves from ever reaching Chamber 6 (`y = 4165`); (2) `2e10` HP per Lid band exceeded max single-Crescendo Chamber 5 output by ~4 orders of magnitude.
 - **Decision:** Raise `waves.expireMaxRadius` to `4500.0` in `content/constants.json` and tune `chamber.the_lid.sealHP` to `300,000` per band (`1.5M` total across 5 pitch-exclusive `k ≥ 4` bands inside a single Crescendo, scaling `×8` per Recast). Verified via the M5 Solvability Bot in `web/tests/pacing.test.ts`.
 
+## D-022: M6 Ship Web/PWA Equivalents for iOS-Specific Spec Items
+- **Date:** 2026-11-29
+- **Context:** Following D-008 (retirement of Swift/Xcode prototype in favor of the WebGL/PWA client), several M6 items in Spec Sections 8–14 referenced iOS-only APIs (`String Catalog`, `Core Haptics`, `TestFlight`, `App Store`).
+- **Decision:** Implement direct web/PWA equivalents with zero third-party runtime dependencies:
+  - **String Catalog** → centralized typed `web/src/ui/strings.ts`.
+  - **Core Haptics** → progressive `web/src/audio/WebHaptics.ts` (`navigator.vibrate` with Spec §8 pattern table, 30 events/s throttle, and Settings toggle; silent no-op on iOS Safari).
+  - **Offline PWA & iOS Home Screen** → rasterized PNG icons (`apple-touch-icon.png`, `icon-192.png`, `icon-512.png`) + versioned Service Worker (`web/public/sw.js`) precaching app shell and modal `.wav` samples.
+  - **TestFlight Diagnostics** → non-PII `Copy Diagnostics` button in Settings (`SaveManager.buildDiagnostics`) + CI-gated GitHub Pages release.
+
+## D-023: M6 Performance & Accessibility Guarantees
+- **Date:** 2026-11-29
+- **Context:** Spec Sections 9, 10, and 14 require Hold-to-ring motor accessibility, High-contrast wave rings, optional damage numbers, Left-handed layout, 5-second screen-reader cavern summary, Battery Saver (30 fps render / 60 Hz simulation), and worst-case `step()` ≤ 2.0 ms.
+- **Decision:** Add `canTriggerHoldToRingTrueStrike` in `strikerSystem.ts`, pre-allocate a zero-allocation `ringScratch` pool and `u_highContrast` uniform in `WaveWebGLRenderer`, add `DynamicsCompressorNode` master limiter + >12/s fracture shimmer bed + unlocked-pitch Hum drone in `WebAudioEngine`, and gate CI with `web/tests/perf.test.ts`, `web/tests/m6.test.ts`, and `npm run balancebot`.
+
+
 

@@ -1,5 +1,6 @@
 import { MAX_IMPLEMENTED_CHAMBER, sealSocketID } from '../core/crystalSystem';
 import { parseMossKey } from '../core/mossSystem';
+import { formatNumber } from '../core/numberFormat';
 import { apertureBoundaryForPosition, isValidPylonPosition } from '../core/pylonSystem';
 import { binTotalValue, getUnlockedLedges, heightmapBinHeight } from '../core/shardSystem';
 import type { Simulation } from '../core/simulation';
@@ -80,6 +81,10 @@ export class CavernRenderer {
   private sealStageFlash = 0;
   private crescendoPulse = 0;
   private reduceMotion = false;
+  private showDamageNumbers = false;
+  private scientificNotation = false;
+  private holdToRingEnabled = false;
+  private holdToRingActive = false;
 
   constructor(canvas: HTMLCanvasElement, worldWidth: number, chamberHeight: number) {
     const ctx = canvas.getContext('2d');
@@ -91,6 +96,19 @@ export class CavernRenderer {
 
   setReduceMotion(value: boolean): void {
     this.reduceMotion = value;
+  }
+
+  setShowDamageNumbers(value: boolean): void {
+    this.showDamageNumbers = value;
+  }
+
+  setScientificNotation(value: boolean): void {
+    this.scientificNotation = value;
+  }
+
+  setHoldToRing(enabled: boolean, active: boolean): void {
+    this.holdToRingEnabled = enabled;
+    this.holdToRingActive = active;
   }
 
   setPylonDragPreview(preview: PylonDragPreview | null): void {
@@ -106,7 +124,7 @@ export class CavernRenderer {
   }
 
   triggerBellRecoil(isTrueStrike: boolean): void {
-    this.bellRecoil = isTrueStrike ? 1.0 : 0.7;
+    this.bellRecoil = this.reduceMotion ? 0 : isTrueStrike ? 1.0 : 0.7;
     if (isTrueStrike) this.bellTrueFlash = 1.0;
   }
 
@@ -168,10 +186,22 @@ export class CavernRenderer {
           intensity: 1.0,
           k: Math.max(prev?.k ?? 1, event.k)
         });
-        if (event.k >= 2) {
+        if (event.k >= 2 || this.showDamageNumbers) {
           const crystal = sim.snapshot.crystals.find((c) => c.socketID === event.crystalID);
           if (crystal) {
-            this.spawnInterferenceGlyph(crystal, event.k);
+            if (event.k >= 2) {
+              this.spawnInterferenceGlyph(crystal, event.k);
+            }
+            if (this.showDamageNumbers && event.strain >= 1 && this.glyphs.length < 48) {
+              const offsetX =
+                crystal.kind === 'seal' ? 0 : crystal.position.x < this.worldWidth * 0.5 ? 20 : -20;
+              this.spawnHintGlyph(
+                crystal.position.x + offsetX,
+                crystal.position.y - 10,
+                `-${formatNumber(event.strain, this.scientificNotation)}`,
+                PITCH_HEX[crystal.pitch]
+              );
+            }
           }
         }
         break;
@@ -391,6 +421,27 @@ export class CavernRenderer {
     this.drawGlyphs();
 
     ctx.restore();
+
+    // Subtle Hold-to-ring motor accessibility indicator in the lower 25% of the stage (Spec §9)
+    if (this.holdToRingEnabled) {
+      const zoneY = pixelH * 0.75;
+      const zoneH = pixelH - zoneY;
+      ctx.save();
+      ctx.fillStyle = this.holdToRingActive
+        ? 'rgba(242, 169, 59, 0.14)'
+        : 'rgba(237, 239, 245, 0.04)';
+      ctx.fillRect(0, zoneY, pixelW, zoneH);
+      ctx.strokeStyle = this.holdToRingActive
+        ? 'rgba(242, 169, 59, 0.55)'
+        : 'rgba(237, 239, 245, 0.16)';
+      ctx.lineWidth = Math.max(1, pixelW / 320);
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(0, zoneY);
+      ctx.lineTo(pixelW, zoneY);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private decayEffects(dt: number, inCrescendo: boolean): void {

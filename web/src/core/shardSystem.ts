@@ -306,40 +306,45 @@ export class ShardSystem {
       const ampNow = waveAmplitude(wave, nextAge);
       if (ampNow <= 1e-6) continue;
 
+      const rPrevSq = rPrev * rPrev;
+      const rNowSq = rNow * rNow;
+      const ox = wave.origin.x;
+      const oy = wave.origin.y;
       const impulse = Math.min(kappa * ampNow, 450);
 
       // Push airborne shards radially away from wave origin
-      for (const s of this.shards) {
-        const dx = s.position.x - wave.origin.x;
-        const dy = s.position.y - wave.origin.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > 1e-4 && rPrev < dist && dist <= rNow) {
-          s.velocity.x += (dx / dist) * impulse;
-          s.velocity.y += (dy / dist) * impulse;
-        }
+      for (let si = 0; si < this.shards.length; si++) {
+        const s = this.shards[si];
+        const dx = s.position.x - ox;
+        if (dx > rNow || dx < -rNow) continue;
+        const dy = s.position.y - oy;
+        if (dy > rNow || dy < -rNow) continue;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= rPrevSq || distSq > rNowSq || distSq <= 1e-8) continue;
+        const dist = Math.sqrt(distSq);
+        s.velocity.x += (dx / dist) * impulse;
+        s.velocity.y += (dy / dist) * impulse;
       }
 
       // Sweep settled floor bins horizontally away from wave origin
       const sweepFrac = Math.min(0.65, (kappa * ampNow) / 140);
       if (sweepFrac <= 1e-6) continue;
 
-      // Skip floor scan once wave front has passed the farthest possible floor bin
-      const maxFloorDist = Math.hypot(
-        Math.max(wave.origin.x, constants.world.width - wave.origin.x),
-        wave.origin.y
-      );
-      if (rPrev > maxFloorDist) continue;
+      // Skip floor scan if wave front hasn't reached y=0 or has passed the farthest floor bin
+      if (rNow < oy) continue;
+      const maxFloorX = Math.max(ox, constants.world.width - ox);
+      if (rPrevSq > maxFloorX * maxFloorX + oy * oy) continue;
 
+      const dySq = oy * oy;
       for (let i = 0; i < bins.length; i++) {
         const cx = (i + 0.5) * binW;
         if (cx < constants.world.leftChuteX || cx > constants.world.rightChuteX) continue;
+        const dx = cx - ox;
+        if (dx > rNow || dx < -rNow) continue;
+        const distSq = dx * dx + dySq;
+        if (distSq <= rPrevSq || distSq > rNowSq) continue;
         const total = binTotalValue(bins[i]);
         if (total <= 1e-6) continue;
-
-        const dx = cx - wave.origin.x;
-        const dy = -wave.origin.y;
-        const dist = Math.hypot(dx, dy);
-        if (!(rPrev < dist && dist <= rNow)) continue;
 
         if (Math.abs(dx) < 1e-3) {
           if (i > 0) transfers.push({ from: i, to: i - 1, amount: total * sweepFrac * 0.5 });

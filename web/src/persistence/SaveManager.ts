@@ -21,6 +21,31 @@ export interface SaveEnvelope {
 export interface UserSettings {
   scientificNotation: boolean;
   reduceMotion: boolean;
+  holdToRing: boolean;
+  highContrastRings: boolean;
+  showDamageNumbers: boolean;
+  leftHanded: boolean;
+  largeText: boolean;
+  batterySaver: boolean;
+  soundEnabled: boolean;
+  strikerTickEnabled: boolean;
+  hapticsEnabled: boolean;
+}
+
+export function createDefaultSettings(prefersReducedMotion = false): UserSettings {
+  return {
+    scientificNotation: false,
+    reduceMotion: prefersReducedMotion,
+    holdToRing: false,
+    highContrastRings: false,
+    showDamageNumbers: false,
+    leftHanded: false,
+    largeText: false,
+    batterySaver: false,
+    soundEnabled: true,
+    strikerTickEnabled: true,
+    hapticsEnabled: true
+  };
 }
 
 export function migrateGameState(raw: Partial<GameState>): GameState | null {
@@ -198,17 +223,46 @@ export class SaveManager {
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const defaults = createDefaultSettings(prefersReduced);
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      if (!raw) return { scientificNotation: false, reduceMotion: prefersReduced };
+      if (!raw) return defaults;
       const parsed = JSON.parse(raw) as Partial<UserSettings>;
       return {
-        scientificNotation: Boolean(parsed.scientificNotation),
+        scientificNotation:
+          typeof parsed.scientificNotation === 'boolean'
+            ? parsed.scientificNotation
+            : defaults.scientificNotation,
         reduceMotion:
-          typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : prefersReduced
+          typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : defaults.reduceMotion,
+        holdToRing:
+          typeof parsed.holdToRing === 'boolean' ? parsed.holdToRing : defaults.holdToRing,
+        highContrastRings:
+          typeof parsed.highContrastRings === 'boolean'
+            ? parsed.highContrastRings
+            : defaults.highContrastRings,
+        showDamageNumbers:
+          typeof parsed.showDamageNumbers === 'boolean'
+            ? parsed.showDamageNumbers
+            : defaults.showDamageNumbers,
+        leftHanded:
+          typeof parsed.leftHanded === 'boolean' ? parsed.leftHanded : defaults.leftHanded,
+        largeText: typeof parsed.largeText === 'boolean' ? parsed.largeText : defaults.largeText,
+        batterySaver:
+          typeof parsed.batterySaver === 'boolean' ? parsed.batterySaver : defaults.batterySaver,
+        soundEnabled:
+          typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : defaults.soundEnabled,
+        strikerTickEnabled:
+          typeof parsed.strikerTickEnabled === 'boolean'
+            ? parsed.strikerTickEnabled
+            : defaults.strikerTickEnabled,
+        hapticsEnabled:
+          typeof parsed.hapticsEnabled === 'boolean'
+            ? parsed.hapticsEnabled
+            : defaults.hapticsEnabled
       };
     } catch {
-      return { scientificNotation: false, reduceMotion: prefersReduced };
+      return defaults;
     }
   }
 
@@ -218,5 +272,30 @@ export class SaveManager {
     } catch {
       // Ignore
     }
+  }
+
+  /** Builds a concise, non-PII diagnostics summary for playtester feedback. */
+  static buildDiagnostics(state: GameState, settings: UserSettings): string {
+    const summary = {
+      app: 'Tollworks PWA',
+      schemaVersion: state.schemaVersion,
+      tick: state.tick,
+      runElapsedSec: Math.round(state.stats.runElapsedSec),
+      unlockedChambers: state.unlockedChambers,
+      lidBroken: state.lidBroken,
+      recastCount: state.recastCount,
+      activeVariants: state.activeVariants,
+      discoveries: state.unlockedDiscoveries.length,
+      mites: state.mites.length,
+      pylons: state.pylons.length,
+      secondaryBells: state.secondaryBells.length,
+      humPct: Math.round(state.humLevel * 100),
+      settings,
+      viewport:
+        typeof window !== 'undefined'
+          ? `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio || 1}x`
+          : 'headless'
+    };
+    return JSON.stringify(summary, null, 2);
   }
 }

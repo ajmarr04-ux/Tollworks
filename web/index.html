@@ -16,14 +16,16 @@
     />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-    <link rel="apple-touch-icon" href="./icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <title>Tollworks</title>
   </head>
   <body>
     <main id="app-shell" class="app-shell">
       <section id="cavern-stage" class="cavern-stage" aria-label="Tollworks cavern">
-        <canvas id="wave-canvas" class="stage-canvas wave-canvas"></canvas>
-        <canvas id="cavern-canvas" class="stage-canvas cavern-canvas"></canvas>
+        <canvas id="wave-canvas" class="stage-canvas wave-canvas" aria-hidden="true"></canvas>
+        <canvas id="cavern-canvas" class="stage-canvas cavern-canvas" aria-hidden="true"></canvas>
+        <div id="cavern-sr-summary" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
         <div id="hum-bar-track" class="hum-bar-track hidden" aria-label="Cavern Hum">
           <div id="hum-bar-fill" class="hum-bar-fill"></div>
@@ -31,40 +33,43 @@
         </div>
 
         <header id="top-hud" class="top-hud">
-          <div id="currency-chip" class="currency-chip hidden" aria-live="polite">
-            <span class="curr-item">
-              <span class="curr-dot quartz" aria-hidden="true"></span>
-              <span id="quartz-value" class="currency-value">0</span>
-            </span>
-            <span id="amber-item" class="curr-item hidden">
-              <span class="curr-dot amber" aria-hidden="true"></span>
-              <span id="amber-value" class="currency-value">0</span>
-            </span>
-            <span id="cobalt-item" class="curr-item hidden">
-              <span class="curr-dot cobalt" aria-hidden="true"></span>
-              <span id="cobalt-value" class="currency-value">0</span>
-            </span>
-            <span id="verdigris-item" class="curr-item hidden">
-              <span class="curr-dot verdigris" aria-hidden="true"></span>
-              <span id="verdigris-value" class="currency-value">0</span>
-            </span>
-            <span id="violet-item" class="curr-item hidden">
-              <span class="curr-dot violet" aria-hidden="true"></span>
-              <span id="violet-value" class="currency-value">0</span>
-            </span>
-            <span id="lichen-item" class="curr-item hidden">
-              <span class="curr-dot lichen" aria-hidden="true"></span>
-              <span id="lichen-value" class="currency-value">0</span>
-            </span>
-            <span id="alloy-item" class="curr-item hidden">
-              <span class="curr-dot alloy" aria-hidden="true"></span>
-              <span id="alloy-value" class="currency-value">0</span>
-            </span>
-            <span id="timbre-item" class="curr-item hidden">
-              <span class="curr-dot timbre" aria-hidden="true"></span>
-              <span id="timbre-value" class="currency-value">0</span>
-            </span>
-            <span id="mite-badge" class="mite-badge hidden"></span>
+          <div class="currency-wrap">
+            <div id="currency-chip" class="currency-chip hidden" aria-live="polite" title="Hold or hover for per-second rates">
+              <span class="curr-item">
+                <span class="curr-dot quartz" aria-hidden="true"></span>
+                <span id="quartz-value" class="currency-value">0</span>
+              </span>
+              <span id="amber-item" class="curr-item hidden">
+                <span class="curr-dot amber" aria-hidden="true"></span>
+                <span id="amber-value" class="currency-value">0</span>
+              </span>
+              <span id="cobalt-item" class="curr-item hidden">
+                <span class="curr-dot cobalt" aria-hidden="true"></span>
+                <span id="cobalt-value" class="currency-value">0</span>
+              </span>
+              <span id="verdigris-item" class="curr-item hidden">
+                <span class="curr-dot verdigris" aria-hidden="true"></span>
+                <span id="verdigris-value" class="currency-value">0</span>
+              </span>
+              <span id="violet-item" class="curr-item hidden">
+                <span class="curr-dot violet" aria-hidden="true"></span>
+                <span id="violet-value" class="currency-value">0</span>
+              </span>
+              <span id="lichen-item" class="curr-item hidden">
+                <span class="curr-dot lichen" aria-hidden="true"></span>
+                <span id="lichen-value" class="currency-value">0</span>
+              </span>
+              <span id="alloy-item" class="curr-item hidden">
+                <span class="curr-dot alloy" aria-hidden="true"></span>
+                <span id="alloy-value" class="currency-value">0</span>
+              </span>
+              <span id="timbre-item" class="curr-item hidden">
+                <span class="curr-dot timbre" aria-hidden="true"></span>
+                <span id="timbre-value" class="currency-value">0</span>
+              </span>
+              <span id="mite-badge" class="mite-badge hidden"></span>
+            </div>
+            <div id="currency-rates-popover" class="currency-rates-popover hidden" aria-live="polite"></div>
           </div>
 
           <div class="hud-actions">
@@ -197,13 +202,50 @@
         </div>
 
         <div class="settings-list">
+          <div class="settings-section-label">Accessibility</div>
+          <label class="setting-row">
+            <span>Hold to ring (lower 25% of screen)</span>
+            <input id="toggle-hold-to-ring" type="checkbox" />
+          </label>
+          <label class="setting-row">
+            <span>High-contrast wave rings</span>
+            <input id="toggle-high-contrast" type="checkbox" />
+          </label>
+          <label class="setting-row">
+            <span>Show damage numbers</span>
+            <input id="toggle-damage-numbers" type="checkbox" />
+          </label>
+          <label class="setting-row">
+            <span>Reduce motion</span>
+            <input id="toggle-reduce-motion" type="checkbox" />
+          </label>
+          <label class="setting-row">
+            <span>Left-handed layout</span>
+            <input id="toggle-left-handed" type="checkbox" />
+          </label>
+          <label class="setting-row">
+            <span>Large panel text</span>
+            <input id="toggle-large-text" type="checkbox" />
+          </label>
+
+          <div class="settings-section-label">Audio &amp; Haptics</div>
+          <label class="setting-row">
+            <span>Striker beat tick sound</span>
+            <input id="toggle-striker-tick" type="checkbox" />
+          </label>
+          <label class="setting-row">
+            <span>Haptic vibration</span>
+            <input id="toggle-haptics" type="checkbox" />
+          </label>
+
+          <div class="settings-section-label">Display &amp; Performance</div>
           <label class="setting-row">
             <span>Scientific notation</span>
             <input id="toggle-scientific" type="checkbox" />
           </label>
           <label class="setting-row">
-            <span>Reduce motion</span>
-            <input id="toggle-reduce-motion" type="checkbox" />
+            <span>Battery saver (30 fps render)</span>
+            <input id="toggle-battery-saver" type="checkbox" />
           </label>
         </div>
 
@@ -213,6 +255,9 @@
         <div class="modal-row">
           <button id="btn-export-save" class="action-btn" type="button">Copy Save Code</button>
           <button id="btn-import-save" class="action-btn secondary" type="button">Import Code</button>
+        </div>
+        <div class="modal-row">
+          <button id="btn-copy-diagnostics" class="action-btn secondary" type="button">Copy Diagnostics</button>
         </div>
         <textarea
           id="save-code-input"
